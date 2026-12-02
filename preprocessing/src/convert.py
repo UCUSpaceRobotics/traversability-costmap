@@ -122,8 +122,9 @@ def _convert_bag(bag, output, args, label_file, limits, rhe_labels=None):
             state_ns = np.array([s[0] for s in exported_states], dtype=np.int64)
             if state_ns[0] < label_ns[0] or state_ns[-1] > label_ns[-1]:
                 raise ValueError('RHE labels do not cover the clip states')
-            values = np.array([[r['mu'], r['nu']] for r in rhe_labels])
-            if not np.isfinite(values).all() or np.any((values < 0) | (values > 1)):
+            values = np.array([[r['mu'], r['nu']] for r in rhe_labels], dtype=float)
+            # nu is NaN where turning was unobservable; np.interp keeps it NaN next to such samples.
+            if not np.isfinite(values[:, 0]).all() or np.any((values < 0) | (values > 1)):
                 raise ValueError('Invalid RHE coefficients')
             labels = np.column_stack([np.interp(state_ns-label_ns[0], label_ns-label_ns[0], values[:, i])
                                       for i in range(2)])

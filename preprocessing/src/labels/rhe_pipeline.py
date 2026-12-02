@@ -482,7 +482,9 @@ def solve_window(rows: list[dict], previous: tuple[float,float] | None,
     # Optimization over initial state and constant mu,nu. Measurement model is fused odom
     # rather than paper's GNSS/IMU measurement, and compass bias is omitted.
     initial = observed[0] if initial_prior is None else initial_prior
-    guess = [*initial, *(previous if previous is not None else (0.9, 0.9))]
+    # A previous window may have left nu unidentified (NaN): no prior for that coefficient.
+    prior = None if previous is None else np.asarray(previous, dtype=float)
+    guess = [*initial, *(np.where(np.isfinite(prior), prior, .9) if prior is not None else (.9, .9))]
     lower = [-np.inf,-np.inf,-np.inf,0,0]
     upper = [np.inf,np.inf,np.inf,1,1]
 
@@ -497,8 +499,9 @@ def solve_window(rows: list[dict], previous: tuple[float,float] | None,
         if initial_prior is not None:
             p.extend((z[:2] - initial_prior[:2]) / sigma_xy)
             p.append(float(wrap_angle(z[2] - initial_prior[2])) / sigma_yaw)
-        if previous is not None:
-            p.extend((z[3:5] - previous) / prior_sigma)
+        if prior is not None:
+            known = np.isfinite(prior)
+            p.extend((z[3:5][known] - prior[known]) / prior_sigma)
         return np.concatenate((r, np.asarray(p)))
 
     result = least_squares(residual, np.asarray(guess), bounds=(lower,upper),
@@ -533,7 +536,8 @@ def solve_window(rows: list[dict], previous: tuple[float,float] | None,
         'rms_xy_m':rms_xy, 'rms_yaw_rad':rms_yaw,
         'optimizer_success':int(result.success), 'optimizer_message':str(result.message),
         'window_samples':len(rows), 'window_duration_s':float((t[-1]-t[0])/1e9),
-        'valid':int(mu_valid and nu_valid),
+        # Straight driving leaves nu unobservable: the window is still a mu label; nu stays NaN.
+        'valid':int(mu_valid),
         'rejection_reasons':';'.join(
             ([] if result.success else ['optimizer_failure']) +
             ([] if rms_xy <= max_rms_xy and rms_yaw <= max_rms_yaw else ['poor_fit']) +
@@ -606,6 +610,28 @@ def continuous_label_segments(estimates, future_seconds=30.):
     return segments
 
 
+def estimate_command_delay(odom, commands, max_delay_s=1.0, hz=50):
+    """Delay (s) of the measured odometry twist behind /rover/cmd_vel, from the
+    cross-correlation of v and omega. Includes controller ramping and odometry stamp lag.
+    Returns (0.0, None) when no command signal varies: the delay is then unobservable."""
+    ot = np.array([s.t_ns for s in odom], dtype=np.int64)
+    ct = np.array([c.t_ns for c in commands], dtype=np.int64)
+    grid = np.arange(ot[0], ot[-1], int(1e9 / hz), dtype=np.int64)
+    j = np.clip(np.searchsorted(ct, grid, side='right') - 1, 0, len(ct) - 1)
+    pairs = []
+    for k, cmd in enumerate((np.array([c.v for c in commands]), np.array([c.omega for c in commands]))):
+        a = cmd[j]
+        b = np.interp((grid - ot[0]) / 1e9, (ot - ot[0]) / 1e9, [s.measured[k] for s in odom])
+        if np.std(a) > 1e-6 and np.std(b) > 1e-6:
+            pairs.append(((a - a.mean()) / a.std(), (b - b.mean()) / b.std()))
+    if not pairs:
+        return 0.0, None
+    scores = [sum(float(np.mean(a[:len(a) - lag] * b[lag:])) for a, b in pairs) / len(pairs)
+              for lag in range(int(max_delay_s * hz) + 1)]
+    best = int(np.argmax(scores))
+    return best / hz, scores[best]
+
+
 def generate_rhe(bag, args, output):
     """Extract telemetry once, estimate, and save small per-recording diagnostics."""
     odom, commands, _ = read_bag(bag, args.odom_topic)
@@ -616,6 +642,9 @@ def generate_rhe(bag, args, output):
     ct = np.array([c.t_ns for c in commands], dtype=np.int64)
     if np.any(np.diff(ct) <= 0) or not np.isfinite([[c.v, c.omega] for c in commands]).all():
         raise ValueError('Command timestamps must increase strictly and controls must be finite')
+    delay_s, delay_corr = estimate_command_delay(odom, commands)
+    commands = [Command(c.t_ns + int(round(delay_s * 1e9)), c.v, c.omega, c.timestamp_source)
+                for c in commands]
     limits = dict(max_speed=args.rhe_max_speed, max_yaw_rate=args.rhe_max_yaw_rate,
                   max_position_error=args.rhe_max_position_error,
                   max_heading_error=args.rhe_max_heading_error)
@@ -628,7 +657,9 @@ def generate_rhe(bag, args, output):
         settings=dict(**limits, max_cmd_age=args.max_cmd_age, max_odom_gap=args.max_odom_gap,
                       horizon_seconds=args.rhe_horizon_seconds, future_seconds=args.future_seconds,
                       sigma_xy=.1, sigma_yaw=.15, prior_sigma=.5,
-                      identifiability='measurement-only Jacobian numerical rank; priors excluded',
+                      identifiability='measurement-only Jacobian numerical rank; priors excluded; '
+                                      'window valid if mu is identifiable, nu may be NaN',
+                      command_delay_s=delay_s, command_delay_correlation=delay_corr,
                       max_rms_xy=.25, max_rms_yaw=.30),
         measurements=len(rows), invalid_measurements=sum(not r['valid_measurement'] for r in rows),
         invalid_motion_intervals=sum(not r['valid_odom_interval'] for r in rows[:-1]),

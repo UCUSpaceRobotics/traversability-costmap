@@ -6,7 +6,7 @@ Run from the repository root. RHE is integrated into the existing converter:
 python preprocessing/preprocess_wayfaster.py convert \
   --input data/raw/2026-10-19_ucu-cinema/20261019_152249_v0p5 \
   --output /tmp/opencode/rover-rhe \
-  --split train --rhe --future-seconds 30 --tf-policy prefer-dynamic
+  --split train --rhe --future-seconds 15 --tf-policy prefer-dynamic
 ```
 
 Use a **new output directory** for each experiment; existing recordings and RHE
@@ -49,13 +49,19 @@ After fitting, a coefficient is accepted only if removing its column reduces the
 numerical rank of the **measurement-only** Jacobian, accounting for the unknown
 initial state and the other coefficient. Prior rows are excluded from this check:
 a prior cannot make zero-input mu or nu observable. Unidentifiable coefficients
-remain NaN and cannot enter training clips.
+remain NaN. A window is a valid label when mu is identifiable: on straight driving
+nu stays NaN in `states.csv` and the dataloader gives it zero loss weight. It is
+never filled or interpolated across; a NaN nu is also not used as the next prior.
 
 Unlike paper Eq. 2, this uses fused odometry rather than independent GNSS position
 and IMU compass heading. There is no compass-offset parameter. Fused odometry
 may contain wheel-derived errors; low residuals do not establish actual traction.
 `Twist` commands have no header, so bag receive timestamps approximate application
-times. Command latency/scaling and the physical interpretation of mu/nu still need
+times. The delay between commands and measured odometry twist (controller ramping
+plus odometry stamp lag) is estimated per bag by cross-correlating v and omega over
+0-1 s; commands are shifted by it before integration. The value and its correlation
+are in `summary.json` (`command_delay_s`); with constant commands it is unobservable
+and 0 is used (`command_delay_correlation: null`). Command scaling and the physical interpretation of mu/nu still need
 independent validation. The endpoint estimate represents a short preceding window,
 not an instantaneous terrain measurement.
 
@@ -74,7 +80,7 @@ Tunable converter options:
 | `--rhe-horizon-seconds` | 3 s |
 | `--max-cmd-age` (anywhere in a held interval) | 0.15 s |
 | `--max-odom-gap` | 0.2 s |
-| `--rhe-max-speed` (twist and XY displacement / dt) | 1 m/s |
+| `--rhe-max-speed` (twist and XY displacement / dt) | 2 m/s (1 m/s runs reach 1.3-1.5 m/s p99) |
 | `--rhe-max-yaw-rate` (twist and heading increment / dt) | 1.5 rad/s |
 | `--rhe-max-position-error` (pose increment versus measured twist) | 0.05 m |
 | `--rhe-max-heading-error` (heading increment versus measured twist) | 0.10 rad |
@@ -108,9 +114,10 @@ may be interpolated **only inside one accepted run**, never across invalid regio
 
 Clips use the existing `states.csv`, `images.csv`, RGB/depth PNG and `rosbags.csv`
 layout under `<output>/<split>/<session>__<bag>__clipNNN/`. `action` remains measured
-odometry linear.x/angular.z, not commanded motion. The trainer is unchanged.
-All images are inside the accepted interval and at least 30 seconds before its
-end. At least six images are required; thus every six-image history has complete
+odometry linear.x/angular.z, not commanded motion. The trainer is unchanged; the
+dataloader only masks NaN nu. All images are inside the accepted interval and at
+least `--future-seconds` (default 15 s for `--rhe`, minimum 10 s) before its end;
+with `HORIZON: 300`, `DT: 0.1` the loader pads and masks the rest of the 30 s horizon. At least six images are required; thus every six-image history has complete
 future trajectory/label support. No state or image crosses a rejected boundary.
 
 ```bash
@@ -124,5 +131,5 @@ python preprocessing/src/labels/rhe_pipeline.py audit \
 Tests cover known synthetic coefficients including low-excitation fits, rejection
 of zero-input coefficients even with priors, yaw with roll/pitch, interior command
 staleness, velocity/pose/heading/time anomalies, complete window rejection, clip
-segmentation, the 30-second future requirement, and an end-to-end supervised CLI
+segmentation, the future-coverage requirement, command-delay recovery, and an end-to-end supervised CLI
 export using synthetic telemetry. They do not establish physical label validity.

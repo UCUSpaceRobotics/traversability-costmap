@@ -210,6 +210,13 @@ class RHETests(unittest.TestCase):
         self.assertTrue(result['mu_valid'])
         self.assertFalse(result['nu_valid'])
         self.assertTrue(np.isnan(result['nu']))
+        self.assertTrue(result['valid'])  # straight driving still yields a mu label
+
+    def test_nan_nu_prior_does_not_break_next_window(self):
+        rows=self._make()
+        result=solve_window(rows,(.7,float('nan')),.10,.15,.5,.25,.3)
+        self.assertAlmostEqual(result['mu'],.7,places=4)
+        self.assertAlmostEqual(result['nu'],.45,places=4)
 
     def test_quadratic_objective_and_prior_at_window_start(self):
         rows = self._make()
@@ -259,7 +266,7 @@ class RHETests(unittest.TestCase):
                 if i < len(ds):
                     row.update(drive_integral_next_m=ds[i], turn_integral_next_rad=dphi[i])
             result = solve_window(rows, (.7, .45), .1, .15, .5, .25, .3, poses[0])
-            self.assertFalse(result['valid'])
+            self.assertEqual(result['valid'], int(not zero_linear))
             self.assertEqual(result['mu_identifiable'], int(not zero_linear))
             self.assertEqual(result['nu_identifiable'], int(not zero_angular))
             if zero_linear:
@@ -268,6 +275,24 @@ class RHETests(unittest.TestCase):
             if zero_angular:
                 self.assertTrue(np.isnan(result['nu']))
                 self.assertIn('unidentifiable_nu', result['rejection_reasons'])
+
+
+class CommandDelayTests(unittest.TestCase):
+    def test_recovers_known_delay(self):
+        from src.labels.rhe_pipeline import estimate_command_delay
+        t = np.arange(0, 60, .05)
+        v = np.where((t // 4) % 2 == 0, .6, .2)
+        w = .3 * np.sign(np.sin(t / 3))
+        lag = 6  # 0.3 s at 20 Hz
+        odom = [Odom(int(ti*1e9)+1, int(ti*1e9)+1, 'odom', 'base_footprint', np.zeros(3),
+                     np.array([1., 0., 0., 0.]), np.array([v[max(i-lag, 0)], w[max(i-lag, 0)]]), False)
+                for i, ti in enumerate(t)]
+        commands = [Command(int(ti*1e9), float(v[i]), float(w[i]), 'receive') for i, ti in enumerate(t)]
+        delay, corr = estimate_command_delay(odom, commands)
+        self.assertAlmostEqual(delay, .3, delta=.03)
+        self.assertGreater(corr, .9)
+        constant = [Command(c.t_ns, .4, .2, 'receive') for c in commands]
+        self.assertEqual(estimate_command_delay(odom, constant), (0.0, None))
 
 
 class ClipTests(unittest.TestCase):

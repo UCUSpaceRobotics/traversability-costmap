@@ -254,7 +254,7 @@ def main():
     p.add_argument('--rhe', action='store_true', help='Estimate labels and export only continuous supervised clips')
     p.add_argument('--rhe-horizon-seconds', type=float, default=3.)
     p.add_argument('--max-cmd-age', type=float, default=.15, help='Maximum held command age anywhere in an interval')
-    p.add_argument('--rhe-max-speed', type=float, default=1., help='Absolute observed linear/pose speed limit, m/s')
+    p.add_argument('--rhe-max-speed', type=float, default=2., help='Absolute observed linear/pose speed limit, m/s')
     p.add_argument('--rhe-max-yaw-rate', type=float, default=1.5, help='Absolute observed yaw/pose rate limit, rad/s')
     p.add_argument('--rhe-max-position-error', type=float, default=.05,
                    help='Maximum adjacent XY displacement minus integrated measured twist, m')
@@ -296,9 +296,9 @@ def main():
         if args.labels_dir or args.odom_topic != ODOM_TOPIC:
             parser.error('--rhe uses /rover/odom and cannot be combined with --labels-dir')
         if args.future_seconds == 0:
-            args.future_seconds = 30.
-        if args.future_seconds < 30 or args.min_frames < 6:
-            parser.error('--rhe requires >=30 future seconds and >=6 image frames')
+            args.future_seconds = 15.
+        if args.future_seconds < 10 or args.min_frames < 6:
+            parser.error('--rhe requires >=10 future seconds and >=6 image frames')
     for name in ('rhe_horizon_seconds', 'max_cmd_age', 'rhe_max_speed', 'rhe_max_yaw_rate',
                  'rhe_max_position_error', 'rhe_max_heading_error'):
         value = getattr(args, name, 1.)

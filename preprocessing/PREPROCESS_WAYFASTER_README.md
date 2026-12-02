@@ -5,7 +5,7 @@ A standalone CLI that prepares your UCU rover ROS2 `.mcap` recordings for:
 1. **Pretrained inference**: RGB-D sequence, K, camera poses, depth-derived voxel cloud → `input.npz`.
 2. **Fine-tuning**: original WayFASTER `rosbags.csv`, `images.csv`, `states.csv` layout with supplied labels or experimental odometry-based `--rhe` labels.
 
-The converter does **not fabricate** traversability training targets. Without supplied labels or `--rhe`, it writes `states_unlabeled.csv`. RHE exports only continuous, fully labeled clips with six-image context and a complete 30-second future trajectory. See [RHE setup and limitations](src/labels/RHE_SETUP_AND_VALIDATION.md); experimental labels still require physical validation.
+The converter does **not fabricate** traversability training targets. Without supplied labels or `--rhe`, it writes `states_unlabeled.csv`. RHE exports only continuous, fully labeled clips with six-image context and a complete `--future-seconds` trajectory (default 15 s for `--rhe`). See [RHE setup and limitations](src/labels/RHE_SETUP_AND_VALIDATION.md); experimental labels still require physical validation.
 
 ## Prerequisites
 
@@ -171,13 +171,13 @@ reduced RHE, use the existing converter with `--rhe` instead of `--labels-dir`:
 python preprocessing/preprocess_wayfaster.py convert \
   --input data/raw/2026-10-19_ucu-cinema/20261019_152249_v0p5 \
   --output /tmp/opencode/rover-rhe \
-  --split train --rhe --future-seconds 30 --tf-policy prefer-dynamic
+  --split train --rhe --future-seconds 15 --tf-policy prefer-dynamic
 ```
 
 Use a new output directory. Diagnostics are saved even when no clip survives the
 strict coverage requirement. Add `--require-labels` to make zero exported clips an
-error. Low-excitation fits are accepted only when both coefficients are numerically
-identifiable from measurements; priors do not establish observability. Do not fill
+error. A window is labelled when mu is numerically identifiable from measurements;
+nu stays NaN where turning is unobservable and is masked in the loss; priors do not establish observability. Do not fill
 unknown coefficients or relax anomaly checks just to create training data. See the
 [RHE guide](src/labels/RHE_SETUP_AND_VALIDATION.md) for masks, defaults and caveats.
 

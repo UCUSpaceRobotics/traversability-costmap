@@ -319,6 +319,13 @@ class SafetyTests(unittest.TestCase):
             self.assertEqual(parse_timestamp_ns(rows[-1]['timestamp']), end)
             self.assertTrue(all(r['action'] == '[0.2 0]' for r in rows))
             self.assertTrue(all(r['traversability'] == '[0.7 0.4]' for r in rows))
+            # nu unobservable (NaN) stays NaN in states.csv; it is never filled.
+            straight = [dict(r, nu=float('nan')) for r in labels]
+            with patch('src.convert.AnyReader', side_effect=lambda _: Reader(entries)):
+                convert_bag(Path('synthetic'), Path(temp)/'straight',
+                            options(future_seconds=30., max_frames=0), None, straight)
+            with (Path(temp)/'straight'/'states.csv').open() as f:
+                self.assertTrue(all(r['traversability'] == '[0.7 nan]' for r in csv.DictReader(f)))
             short = [r for r in labels if r['timestamp_ns'] <= start+30_600_000_000]
             with patch('src.convert.AnyReader', side_effect=lambda _: Reader(entries)):
                 with self.assertRaisesRegex(ValueError, 'usable RGB-D frames'):

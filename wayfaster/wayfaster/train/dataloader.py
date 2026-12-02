@@ -240,6 +240,10 @@ class Dataset(DataLoader.Dataset):
         trav_weights = np.zeros_like(traversability)
         trav_weights[:,0] = self.weights[weight_idxs[:,0],0]
         trav_weights[:,1] = self.weights[weight_idxs[:,1],1]
+        # Rover RHE leaves nu NaN where it was unobservable: no loss for that coefficient.
+        missing = ~np.isfinite(traversability)
+        trav_weights[missing] = 0
+        traversability = np.where(missing, 0., traversability)
 
         # Because we have a single camera
         color_img = torch.stack(color_img_list)
@@ -544,8 +548,8 @@ class Dataset(DataLoader.Dataset):
 
         # Calculate histogram
         values = np.zeros((int(1/self.bin_width), 2))
-        values[:,0], _ = np.histogram(label[:,0], bins=int(1/self.bin_width), range=(0,1), density=True)
-        values[:,1], bins = np.histogram(label[:,1], bins=int(1/self.bin_width), range=(0,1), density=True)
+        values[:,0], _ = np.histogram(label[np.isfinite(label[:,0]),0], bins=int(1/self.bin_width), range=(0,1), density=True)
+        values[:,1], bins = np.histogram(label[np.isfinite(label[:,1]),1], bins=int(1/self.bin_width), range=(0,1), density=True)
 
         # Smooth out the distribution using a Gaussian kernel
         values = gaussian_filter1d(values, sigma=1.0, axis=0, mode='constant')
