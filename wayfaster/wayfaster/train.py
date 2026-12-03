@@ -63,8 +63,10 @@ def main():
     # Load a previously trained network
     if configs.MODEL.LOAD_NETWORK is not None:
         print('Loading saved network from {}'.format(configs.MODEL.LOAD_NETWORK))
-        pretrained_dict = torch.load(configs.MODEL.LOAD_NETWORK, map_location='cpu')['state_dict']
-        model.load_state_dict(pretrained_dict)
+        # shortcut: weights_only rejects full Lightning .ckpt (EasyDict hparams); use a tensor-only file like pretrained/wayfaster_weights_only.pt
+        pretrained_dict = torch.load(configs.MODEL.LOAD_NETWORK, map_location='cpu', weights_only=True)['state_dict']
+        # Load only the network: TrainingModule.gamma depends on TRAINING.HORIZON/GAMMA of this run, not of pretraining
+        model.model.load_state_dict({k.removeprefix('model.'): v for k, v in pretrained_dict.items() if k.startswith('model.')})
 
     # Initialize logger
     wandb_logger = WandbLogger(
@@ -74,7 +76,7 @@ def main():
 
     # Set up checkpoint callback
     checkpoint_callback = ModelCheckpoint(
-        dirpath             = 'checkpoints',
+        dirpath             = f'checkpoints/{configs.TAG}',  # one folder per run, so runs never mix
         filename            = 'checkpoint_{epoch}-{valid_loss:.4f}',
         monitor             = "valid_loss",
         save_weights_only   = True,
@@ -91,7 +93,7 @@ def main():
         enable_model_summary=True,
         accelerator='gpu',
         logger=wandb_logger,
-        default_root_dir='checkpoints',
+        default_root_dir=f'checkpoints/{configs.TAG}',
         max_epochs=configs.TRAINING.EPOCHS,
         precision=configs.TRAINING.PRECISION,
         strategy='auto',
