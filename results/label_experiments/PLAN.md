@@ -153,3 +153,76 @@ Total ≈ 30 min, in separate runs each < 20 min.
    - The single-tag bags take their terrain from the manifest, with no annotation needed: 135839, 140803 (leaves); 135544, 142319, 144212 (asphalt); 152249, 170619 (ground).
    - Only the mixed-tag bags get contact sheets and annotation.
    - `terrain_segments.csv` times are seconds since the bag's first RGB frame, as printed on the contact sheets.
+
+## 6. E8 — Max safe speed from vibration (pre-registered 2026-12-03, before any E8 run)
+
+**Idea.** Per 3 s window, vib = k · v^α, where k is the terrain roughness. Then v_max = (a_lim / k)^(1/α), and the label is clip(v_max / 1.0 m/s, 0, 1).
+- WayFASTER channel 1 = this label; channel 2 = μ (the unchanged pipeline RHE μ).
+- (I) The MPC reads channel 1 as μ in Eq. 3, so the swap changes what the controller does. Adopting it needs a controller change, not an architecture change.
+
+**Code base.** `experiments.py`/`analyse.py` at commit `c4915e8`, reused as they are. The E8 script only adds the k, α and a_lim steps, plus a reader for bags without `joint_states`.
+
+### 6.1 Vibration feature: E5a, vertical acceleration
+
+The feature is RMS over the window of the gravity-axis acceleration, high-passed at 2 Hz. Inputs are `/rover/zed2i/imu/data` and the IMU orientation, exactly as in E5. v is the ZED path speed over the same window. Only windows with v > 0.2 m/s are used.
+
+Why E5a rather than E5b (roll/pitch rate):
+1. **Units.** a_lim is an acceleration limit, so the feature must be an acceleration for "vib ≤ a_lim" to mean something physical (payload, camera, IMU). E5b is an angular rate.
+2. **Speed scaling.** E5a's pooled speed exponent was 1.38 (M, E5 fit, `metrics.json`), which fits the vertical response of a wheel over bumps. E5b's exponent was 0.86 (M), less than linear, so v_max would barely respond to k.
+3. **Not chosen by the result.** E5b had the higher post-hoc stones AUC (0.95 vs 0.91). The choice is made on 1–2, not on that number. E5b is not tested in E8.
+
+### 6.2 Fits: training bags only, never 2026-10-17
+
+- **α.** One pooled OLS over all training windows of log vib = log k_terrain + α · log v, with one intercept per terrain (ground, asphalt, leaves, grass, stones; other tags and unannotated windows are left out).
+  - α therefore comes from speed variation *within* a terrain, mostly the cinema ground bags at 0.3/0.5/0.8 m/s. It is not driven by which terrain was driven at which speed.
+  - 95% CI: 2,000 bag-bootstrap resamples, refitting the whole model each time.
+- **k per window.** k = vib / v^α with the point estimate of α.
+- **a_lim placeholder.** The 95th percentile of k over asphalt windows, i.e. vibration normalized to 1 m/s: when v = 1, k = vib. Asphalt windows come from the 3 single-tag asphalt bags plus annotated asphalt in the 11-15 bags.
+  - Consequence (I): most asphalt windows will get v_max > 1 m/s and saturate at label 1. The report gives the saturated fraction per terrain.
+
+### 6.3 Pass/fail checks (all three must hold)
+
+| # | Check | Data | Pass |
+|---|---|---|---|
+| 1 | Speed independence of k | Cinema 2026-10-19: ground and stones windows. The ground bags span 0.3, 0.5 and 0.8 m/s | \|Spearman(k, v)\| < 0.3 within each terrain, on windows |
+| 2 | Roughness separation | Cinema 2026-10-19: stones vs ground | AUC = P(k_stones > k_ground) ≥ 0.70 **and** 95% bag-bootstrap CI lower bound > 0.55. LOBO range and n_bags per group are reported (amendment 3) |
+| 3 | Held-out | Session 2026-10-17, terrain from your annotation, α / a_lim / k frozen from 6.2 | Checks 1 **and** 2 both pass on 10-17 |
+
+**Not independent (I).** On 2026-10-19, checks 1 and 2 are weak evidence:
+- Check 2 ranks windows by k, and k is a monotone function of the E5a speed residual that already gave the post-hoc 0.91.
+- α is fitted on the same windows check 1 tests, so check 1 passes partly by construction.
+- **Only check 3 is a real test.** E8 passes only if check 3 passes.
+
+**Held-out data (M, 2026-12-03).** The manifest lists 6 driving bags for 10-17 (`ground;stones`, split `exclude`), plus the 29 s setup bag `20261017_162047`, which is not used.
+- `20261017_162915_v0p5`: complete (metadata.yaml + mcap).
+- Were missing their mcap; restored 2026-12-03 with `scripts/sync_data.py download --include-excluded` (sha256 check, exit 0):
+  - `20261017_163716_v0p5`
+  - `20261017_164442_v0p5`
+  - `20261017_164938_v0p5`
+  - `20261017_170424_v0p3`
+  - `20261017_171002_v0p8`
+- Old-named copies (`mixed_05ms_1_…`, `singlestones_05ms_…`, etc.) exist locally without metadata.yaml. They are not used: the Hub files named in metadata.yaml are the reference.
+
+**Annotation.** Contact sheets go in `contact_sheets/`. You add the 10-17 rows to `terrain_segments.csv`, using the same time base. Before then, no E8 number is computed on 10-17.
+
+**Known risks (I):**
+- The session notes say `/rover/odom` jumps in 10-17; E8 uses ZED speed, not `/rover/odom`.
+- `20261017_170424_v0p3` has no `joint_states`, which E8 does not need.
+- ZED distance reads 7–17% short of PnP per bag (E4), which biases k per bag by up to about (0.83/0.93)^1.38 ≈ 15%.
+
+### 6.4 Phase 2 outputs
+
+All under `e8/`, PNG plus the CSV behind each:
+- the α fit with its CI, with the log vib vs log v scatter per terrain;
+- k vs v per terrain (box per commanded speed 0.3/0.5/0.8, plus window scatter);
+- AUC stones vs ground with CI, LOBO and per-bag median dots, for 10-19 and 10-17;
+- a v_max-label timeline for 2 bags: one 10-19 mixed bag and one 10-17 held-out bag;
+- a REPORT.md section with checks 1–3 as pass/fail.
+
+Runtime is about 5 min (IMU + ZED only, 14 bags). Misses are reported as misses. α, a_lim and the thresholds are not changed after seeing 10-17.
+
+**Amendment (approved 2026-12-03, before any E8 run).** One extra output, to show the ZED speed bias does not drive the separation:
+- A per-bag plot of the ZED/PnP distance ratio vs the per-bag median k, split by terrain.
+- Cinema bags only, 10-19 and 10-17. The ratio comes from `e4_scale.py`'s straight moving frame pairs.
+- Descriptive; no pass/fail.
+- (I) ZED under-reading speed (ratio < 1) inflates k = vib / v^α, so a bias-driven separation would show stones bags at lower ratios.

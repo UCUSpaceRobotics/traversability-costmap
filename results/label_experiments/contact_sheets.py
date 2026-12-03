@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Contact sheet per mixed-tag bag: an RGB thumbnail every 2 s, stamped with seconds since
 the bag's first RGB frame (the time base of terrain_segments.csv).
-Usage: python contact_sheets.py  -> contact_sheets/<bag>.jpg"""
+Usage: python contact_sheets.py [session]  -> contact_sheets/<bag>.jpg"""
 import csv
 import sys
 from pathlib import Path
@@ -43,6 +43,9 @@ def sheet(session, bag):
 
 if __name__ == '__main__':
     with (REPO / 'data' / 'manifest.csv').open(newline='') as f:
-        mixed = [r for r in csv.DictReader(f) if r['split'] in ('train', 'val') and ';' in r['terrain']]
+        rows = list(csv.DictReader(f))
+    # Optional session argument: that session's mixed bags, any split (e.g. the held-out 2026-10-17_ucu-cinema).
+    session = sys.argv[1] if len(sys.argv) > 1 else None
+    mixed = [r for r in rows if ';' in r['terrain'] and (r['session'] == session if session else r['split'] in ('train', 'val'))]
     for r in mixed:
         sheet(r['session'], r['bag'])
