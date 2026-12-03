@@ -26,6 +26,7 @@ from rosbags.highlevel import AnyReader
 
 from src.base import ODOM_TOPIC, resolve_bags
 from src.convert import InsufficientFramesError, convert_bag, read_manifest
+from src.labels.e8_vibration import e8_labels
 from src.labels.rhe_pipeline import generate_rhe
 from src.make_npz import decode_matrix, get_extrinsics_original, voxelize_mm
 from src.output import atomic_write_text, save_npz_exclusive, exclusive_lock
@@ -70,11 +71,12 @@ def _run_convert(args) -> None:
             if args.rhe:
                 diagnostic_dir = args.output / 'rhe' / name
                 segments, summary = generate_rhe(bag, args, diagnostic_dir)
+                e8 = e8_labels(bag) if args.e8_label else None
                 try:
                     for i, segment in enumerate(segments):
                         clip_name = f'{name}__clip{i:03d}'
                         try:
-                            info = convert_bag(bag, args.output / split / clip_name, args, None, segment)
+                            info = convert_bag(bag, args.output / split / clip_name, args, None, segment, e8)
                         except InsufficientFramesError as exc:
                             # A sufficiently long labeled run can still lack six
                             # images before its future cutoff. Nothing is published.
@@ -260,6 +262,8 @@ def main():
                    help='Maximum adjacent XY displacement minus integrated measured twist, m')
     p.add_argument('--rhe-max-heading-error', type=float, default=.10,
                    help='Maximum adjacent yaw change minus integrated measured yaw rate, rad')
+    p.add_argument('--e8-label', action='store_true',
+                   help='EXPLORATORY, with --rhe: channel 1 = E8 vibration safe-speed label, channel 2 = RHE mu')
     p.add_argument('--require-labels', action='store_true', help='Fail if any included bag lacks labels')
     p.add_argument('--max-label-gap', type=float, default=0.11)
     p.add_argument('--odom-topic', default=ODOM_TOPIC)
@@ -292,6 +296,8 @@ def main():
     p.set_defaults(func=run_make_npz)
 
     args = parser.parse_args()
+    if getattr(args, 'e8_label', False) and not args.rhe:
+        parser.error('--e8-label needs --rhe (its clips and mu channel come from RHE)')
     if getattr(args, 'rhe', False):
         if args.labels_dir or args.odom_topic != ODOM_TOPIC:
             parser.error('--rhe uses /rover/odom and cannot be combined with --labels-dir')

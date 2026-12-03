@@ -10,6 +10,7 @@ from rosbags.highlevel import AnyReader
 
 from .base import (DEPTH_TOPIC, RGB_TOPIC, interpolated_labels, matrix_csv,
                    normalize_frame, save_depth_png, vector_csv)
+from .labels.e8_vibration import at as e8_at
 from .output import staged_recording
 from .recording import read_metadata
 from .synchronization import iter_rgbd_pairs
@@ -29,13 +30,13 @@ def read_manifest(file: Path | None) -> dict:
         return {(r['session'], r['bag']): r['split'] for r in reader}
 
 
-def convert_bag(bag: Path, output: Path, args, label_file: Path | None, rhe_labels=None) -> dict:
+def convert_bag(bag: Path, output: Path, args, label_file: Path | None, rhe_labels=None, e8=None) -> dict:
     limits = ValidationLimits.from_args(args)
     with staged_recording(output) as stage:
-        return _convert_bag(bag, stage, args, label_file, limits, rhe_labels)
+        return _convert_bag(bag, stage, args, label_file, limits, rhe_labels, e8)
 
 
-def _convert_bag(bag, output, args, label_file, limits, rhe_labels=None):
+def _convert_bag(bag, output, args, label_file, limits, rhe_labels=None, e8=None):
     rgb_dir, depth_dir = output / 'rgb', output / 'depth'
     rgb_dir.mkdir(); depth_dir.mkdir()
     with AnyReader([bag]) as reader:
@@ -128,6 +129,8 @@ def _convert_bag(bag, output, args, label_file, limits, rhe_labels=None):
                 raise ValueError('Invalid RHE coefficients')
             labels = np.column_stack([np.interp(state_ns-label_ns[0], label_ns-label_ns[0], values[:, i])
                                       for i in range(2)])
+            if e8 is not None:  # EXPLORATORY: channel 1 = E8 safe-speed label (NaN = masked), channel 2 = RHE mu
+                labels = np.column_stack((e8_at(state_ns, e8), labels[:, 0]))
         with (output / ('states.csv' if labels is not None else 'states_unlabeled.csv')).open('w', newline='') as handle:
             writer = csv.writer(handle)
             writer.writerow(['timestamp', 'position', 'quaternion', 'action'] + (['traversability'] if labels is not None else []))
@@ -171,6 +174,8 @@ def _convert_bag(bag, output, args, label_file, limits, rhe_labels=None):
             'trainable': labels is not None,
             'rhe_clip_interval_ns': state_range,
             'rhe_method': 'odometry-based WayFASTER adaptation' if rhe_labels is not None else None,
+            'label_channels': (['e8_safe_speed (EXPLORATORY)', 'rhe_mu'] if e8 is not None else
+                               ['rhe_mu', 'rhe_nu'] if rhe_labels is not None else ['mu', 'nu']),
         }
         (output / 'preprocessing.json').write_text(json.dumps(info, indent=2))
         return info
