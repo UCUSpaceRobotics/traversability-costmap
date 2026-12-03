@@ -96,3 +96,58 @@ Runtimes: 5 min (E1–E6), 1 min 39 s (E4), about 1 min (analysis). Plot 6 (vs `
 - E4 uses only straight moving frame pairs, because PnP measures camera translation.
 - E6's "steady" test is (max − min of commanded v) / 3 s < 0.05 m/s².
 - E5b's roll/pitch rate is high-passed at 0.1 Hz to remove gyro bias.
+
+## 6. E8 — Max safe speed from vibration (PLAN.md §6, pre-registered)
+
+**Verdict: MISS.** Check 3 (held-out 2026-10-17) fails on speed independence by a small margin: |Spearman| 0.33 against a limit of 0.30. Stones vs ground separation does hold on held-out data (AUC 0.91). Nothing was retuned after seeing 10-17.
+
+Setup:
+- Script `e8.py`; plots and CSVs in `e8/`, numbers in `e8/results.json`.
+- Commits: pre-registration `8548412`, results committed with this section.
+- 10-17 annotation: 29 segments, ground 762 s, stones 286 s.
+
+### Fit (training bags only: 19 bags, 22,650 windows with v > 0.2 m/s)
+
+| Quantity | Value |
+|---|---|
+| Feature | E5a: vertical acceleration RMS, > 2 Hz, 3 s windows |
+| α (pooled, one intercept per terrain) | **1.71**, 95% bag-bootstrap CI [1.19, 1.94] (M) |
+| a_lim (asphalt k, 95th percentile) | 7.60 m/s² at 1 m/s (M) |
+| Windows saturated at label 1 | asphalt 95%, grass 99.6%, leaves 92%, ground 83%, stones 6.5% (M) |
+
+The label is close to binary: about 1.0 on everything except stones, where it is about 0.75–0.9. With stones median k ≈ 11, v_max = (7.6 / 11)^(1/1.71) ≈ 0.81 m/s (M, `e8/timeline_*.png`). How far the label ranges depends entirely on the a_lim placeholder.
+
+### Checks
+
+| # | Check | 10-19 (dev) | 10-17 (held-out) |
+|---|---|---|---|
+| 1 | \|Spearman(k, v)\| < 0.3 per terrain | ground −0.17, stones −0.28: **PASS** | ground **−0.33**, stones −0.22: **MISS** |
+| 2 | AUC P(k_stones > k_ground) ≥ 0.70, CI lower bound > 0.55 | 0.94 [0.89, 0.96], LOBO 0.93–0.94, bags 5 stones / 8 ground: **PASS** | 0.91 [0.87, 0.94], LOBO 0.90–0.93, bags 5 / 6: **PASS** |
+| 3 | Checks 1 and 2 on 10-17 | — | **MISS** (check 1) |
+
+What the numbers show:
+- **Separation holds on unseen data (M).** The post-hoc stones signal replicates on a session never used for fitting, at nearly the same strength (0.94 dev vs 0.91 held-out).
+- **Speed dependence is within a bag, not across bags (M).** Per-bag median k is almost flat across commanded speed (`e8/k_vs_v.csv`):
+  - ground: 5.4 / 5.4 / 5.9 at 0.3 / 0.5 / 0.8 m/s;
+  - stones: 10.1–11.3.
+- **Why the miss, likely (I).** Windows where the rover slows down inside a bag get a higher k: the rover slows *because* it hits bumps, and the dips appear in the timelines. This would make the negative ρ a cause-and-effect artefact of the window-level check, not a wrong α. It was not tested, and the threshold is window-level as registered, so it stays a miss.
+- **ZED bias does not drive the separation (M, amendment).**
+  - ZED/PnP is 0.88–0.93 on all 12 cinema bags, and every stones bag also contains ground under the same ratio.
+  - Within each bag, stones k is about 2× ground k.
+  - Spearman(ratio, median k): ground −0.02, stones −0.16 (`e8/zed_bias_vs_k.png`).
+
+### Outputs (`e8/`, PNG + CSV each)
+
+- `alpha_fit`: log vib vs log v per terrain, with fitted lines and the α CI
+- `k_vs_v`: per terrain and session, boxes at the commanded speed
+- `auc`: CI, LOBO and per-bag median k for dev and held-out
+- `zed_bias_vs_k`
+- `timeline_20261019_171040_v0p5`, `timeline_20261017_164442_v0p5`
+
+### Consequence
+
+Per the plan, the label is **not adopted** and no pipeline changes are made. If you want to retest, that needs a new pre-registration before any run. The options are yours:
+- (a) speed independence checked on per-bag medians instead of windows;
+- (b) windows where the rover is slowing down excluded.
+
+Either would be a new check, not a rescue of this one.

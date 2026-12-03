@@ -1,0 +1,76 @@
+{
+  "alpha": 1.7109617675419702,
+  "alpha_ci": [
+    1.192144170231832,
+    1.9404100201988768
+  ],
+  "intercepts": {
+    "ground": 1.7707054980698733,
+    "asphalt": 1.6155843983389102,
+    "leaves": 1.5841889097432236,
+    "grass": 1.0068165345939626,
+    "stones": 2.3813385757546226
+  },
+  "a_lim": 7.597251300964794,
+  "n_train_windows": 22650,
+  "n_train_bags": 19,
+  "saturated_frac": {
+    "asphalt": 0.9497653878001656,
+    "grass": 0.9959016393442623,
+    "ground": 0.8320600967659791,
+    "leaves": 0.9207538335479339,
+    "stones": 0.06524822695035461
+  },
+  "check_10_19": {
+    "spearman": {
+      "ground": -0.1689016985812907,
+      "stones": -0.28412472031846786
+    },
+    "check1_pass": true,
+    "auc": {
+      "n_bags_flat": 5,
+      "n_bags_veg": 8,
+      "n_win_flat": 1410,
+      "n_win_veg": 7823,
+      "auc": 0.9360330467624562,
+      "ci_lo": 0.8908785929848335,
+      "ci_hi": 0.9633280317486348,
+      "lobo_min": 0.9275764627659574,
+      "lobo_max": 0.9438451504981118
+    },
+    "check2_pass": true,
+    "n_windows": {
+      "ground": 7823,
+      "stones": 1410
+    }
+  },
+  "check_10_17": {
+    "spearman": {
+      "ground": -0.3270549813315795,
+      "stones": -0.22383655324248397
+    },
+    "check1_pass": false,
+    "auc": {
+      "n_bags_flat": 5,
+      "n_bags_veg": 6,
+      "n_win_flat": 1322,
+      "n_win_veg": 3303,
+      "auc": 0.908956832439954,
+      "ci_lo": 0.8693359397148032,
+      "ci_hi": 0.9421668922455266,
+      "lobo_min": 0.8990601382061522,
+      "lobo_max": 0.9251948555505901
+    },
+    "check2_pass": true,
+    "n_windows": {
+      "ground": 3303,
+      "stones": 1322
+    }
+  },
+  "check3_pass": false,
+  "e8_pass": false,
+  "zed_bias_spearman": {
+    "ground": -0.01978021978021978,
+    "stones": -0.16363636363636364
+  }
+}
