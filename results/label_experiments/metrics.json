@@ -1,0 +1,50 @@
+{
+  "e5_fits": {
+    "E5a": {
+      "a": 1.4964489223641755,
+      "b": 1.3810831486188622,
+      "n": 26865
+    },
+    "E5b": {
+      "a": -1.1722808853824274,
+      "b": 0.8574098311796654,
+      "n": 26865
+    }
+  },
+  "e2": {
+    "E1a": {
+      "median_rms_xy_m": 0.0347302508971145,
+      "noise_std": 0.04332279554768834,
+      "mu_median_at_speed_steps": 0.7888866713966802,
+      "n_step_windows": 317,
+      "mu_median_steady": 0.8132376203954192
+    },
+    "E1a_lag": {
+      "median_rms_xy_m": 0.0346553964498775,
+      "noise_std": 0.042117062377954415,
+      "mu_median_at_speed_steps": 0.7777455030116793,
+      "n_step_windows": 292,
+      "mu_median_steady": 0.8134782856764612
+    },
+    "E1b": {
+      "median_rms_xy_m": 0.0342047772275339,
+      "noise_std": 0.03057988155892013,
+      "mu_median_at_speed_steps": 0.8455625440713682,
+      "n_step_windows": 386,
+      "mu_median_steady": 0.8539297416525542
+    },
+    "E1b_lag": {
+      "median_rms_xy_m": 0.034228598953938,
+      "noise_std": 0.030715238410676495,
+      "mu_median_at_speed_steps": 0.842284182312514,
+      "n_step_windows": 386,
+      "mu_median_steady": 0.8538180158835398
+    },
+    "rms_drop": 0.002155309717132403,
+    "noise_drop": 0.027831379634924436,
+    "pass": false
+  },
+  "best_mu": "E1d",
+  "windows": 27788,
+  "bags": 19
+}

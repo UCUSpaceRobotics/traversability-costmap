@@ -1,0 +1,13 @@
+{
+  "validation_pnp_over_wheel_cinema_ground": 0.9530520536066605,
+  "validation_tolerance": 0.03,
+  "artefact_test_inconclusive": true,
+  "scale_veg_minus_flat": -0.013795041528110397,
+  "scale_diff_ci": [
+    -0.08663332697317468,
+    0.05670971437365561
+  ],
+  "n_bags_flat": 4,
+  "n_bags_veg": 2,
+  "terrain_dependent_scale": false
+}
