@@ -74,13 +74,20 @@ def main():
         log_model="all",
     )
 
-    # Set up checkpoint callback
+    # Two checkpoints per run (one folder per run, so runs never mix): the best epoch by valid_loss,
+    # and the latest epoch, overwritten every epoch. No save_last: Lightning only rewrites last.ckpt
+    # when a new best is saved, so it silently froze at the best epoch.
     checkpoint_callback = ModelCheckpoint(
-        dirpath             = f'checkpoints/{configs.TAG}',  # one folder per run, so runs never mix
+        dirpath             = f'checkpoints/{configs.TAG}',
         filename            = 'checkpoint_{epoch}-{valid_loss:.4f}',
         monitor             = "valid_loss",
         save_weights_only   = True,
-        save_last           = True,
+        save_top_k          = 1)
+    latest_callback = ModelCheckpoint(
+        dirpath             = f'checkpoints/{configs.TAG}',
+        filename            = 'last-{epoch}',
+        monitor             = None,
+        save_weights_only   = True,
         save_top_k          = 1)
 
     lr_monitor = LearningRateMonitor(logging_interval='epoch')
@@ -97,7 +104,7 @@ def main():
         max_epochs=configs.TRAINING.EPOCHS,
         precision=configs.TRAINING.PRECISION,
         strategy='auto',
-        callbacks=[checkpoint_callback, lr_monitor],
+        callbacks=[checkpoint_callback, latest_callback, lr_monitor],
     )
 
     trainer.fit(model, train_loader, valid_loader)
