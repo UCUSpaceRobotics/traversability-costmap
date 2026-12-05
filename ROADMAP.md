@@ -1,0 +1,172 @@
+# Traversability costmap — architecture changes & progress
+
+Started 2026-12-05 · owner: Yagodanr
+
+> **This file is the single source of truth for the plan.** Whoever finishes a step (person or Claude Code) updates the Status column in "Plan at a glance" and adds a row at the top of "Progress log" in the same commit as the work. Keep entries short and in plain language.
+
+## Where we are
+
+The pipeline works end to end, but the model only learned "stones mean slow down", and only on a site it had already seen. The next changes target what the model learns and how we judge it.
+
+**Goal.** Predict a top-down traversability costmap for the UCU Space Robotics rover from ZED 2i RGB-D frames, for use at the European Rover Challenge (ERC). Planned deployment: Jetson Nano.
+
+**Current design (WayFASTER fine-tune).** Camera frames go through an image encoder into a top-down (BEV) map that is fused over time. Two heads read the map: a depth head and a traversability head with two numbers per cell (μ, ν). Labels are generated automatically along the path the rover drove.
+
+**What we learned so far**
+
+- **Slip labels (μ, ν) carry no signal on our terrain.** μ is about 0.85 everywhere. Visual-odometry scale error (2–10%) is as large as the slip we tried to measure, and wheel odometry hides slip.
+- **IMU vibration separates rubble from smooth ground** on held-out recordings (AUC 0.91). The label failed a pre-registered speed-independence check (−0.33 vs a 0.30 limit) and is exactly 1.0 for 85–95% of non-stone terrain.
+- **Fine-tuning learned "stones → lower speed" and nothing else.** Stones-vs-ground AUC 0.97 on validation. μ predictions were no better than a constant. On smooth ground the model was worse than always guessing 1.0.
+- **Most of the validation-loss gain came from the depth head** (depth loss 1.05 → 0.90; traversability loss 0.014 → 0.013).
+- **Validation is not a fair test yet.** The validation bags come from the same sites and days as training, and they also picked the best epoch. Scores describe "new drives in seen places". A recording from a new location will become the real test set.
+- **Not covered by any label:** soft sand, which is smooth and flat yet is where a rover gets stuck. Needs motor current or slip on soft ground.
+
+Details: `results/label_experiments/REPORT.md`, `results/train_e8/REPORT.md` (branch `rhe-mu-only-labels`).
+
+## Plan at a glance
+
+Order: commit the current code, then Changes 1 and 3 together, then Change 2 once 1 and 3 are tested. Changes 4 and 5 come after a new recording campaign.
+
+Status values: Not started · In progress · Testing · Done
+
+| Step | Change | What it does | Effort | Depends on | Status |
+| --- | --- | --- | --- | --- | --- |
+| 0 | Commit current code | Every existing change explained and committed, so we know what the code does | hours | — | Done |
+| 1 | Vibration cost conditioned on speed | Replace μ/ν with "how bumpy at speed v"; speed and turn rate become inputs | days | 0 | Not started |
+| 3 | Evaluation against baselines | Constant guess, geometry-only and label reported next to the model, per terrain | days | 0 | Not started |
+| 2 | Geometry layer + worst-wins combination | Step height, slope, roughness from ZED depth; final cost = the worse of learned and geometry | 1–3 weeks | 1, 3 | Not started |
+| 4 | Frozen pretrained image features | DINOv2-style encoder kept frozen to reduce site memorization | weeks | new data | Not started |
+| 5 | Uncertainty output | Unfamiliar terrain gets a cautious cost | weeks | 4 | Not started |
+
+WayFASTER's controller reads channel 1 as μ; switching to a vibration cost or speed limit also needs a controller change (not scheduled yet).
+
+## Change 1 — Vibration cost conditioned on speed
+
+The model predicts how much the rover will shake in each cell at a given speed, instead of slip. Speed is an input, so the speed dependence that failed our check becomes something the model learns.
+
+**What changes**
+
+- Remove the μ/ν outputs; one output: vibration cost per cell.
+- The rover's speed and turn rate enter the cost head through Fourier features (the number expanded into sine/cosine waves, so the network does not ignore it).
+- The cost head is applied per cell to the BEV features plus the speed features. Training uses the speed at which that cell was actually driven.
+- Maximum safe speed is derived, not predicted: query the cost at 0.3 / 0.5 / 0.8 m/s and take the fastest speed whose cost stays under a limit.
+- Rough examples are oversampled (about 2 rough : 1 smooth), because 85–95% of current labels are "no shaking".
+
+**Label candidates, compared before conversion**
+
+| Label | Definition | Source |
+| --- | --- | --- |
+| Band-power | Energy of vertical acceleration in 1–30 Hz, Welch method, 1 s window, normalized | HDIF (Castro et al., 2023) |
+| Risk level (VaR) | Vertical acceleration fitted as a half-normal distribution, mapped to a [0,1] risk level | Zhu et al. (2024) |
+
+**Why.** Shaking really depends on speed; conditioning on speed is what HDIF does instead of forcing a speed-free label. In Zhu et al.'s ablation, dropping turn rate worsened test loss from 6.25 to 7.42 (×10⁻²).
+
+**Done when**
+
+- [ ] Both labels computed on existing recordings; the winner chosen by rules fixed in advance (spread of values, stones-vs-ground AUC).
+- [ ] Model change and partial loading of pretrained weights (everything except the new head) tested on a few batches.
+- [ ] Full conversion and training run by Yagodanr from commands Claude Code hands over.
+- [ ] Results reported with the Change 3 baselines.
+
+**Known limits.** Captures rocks and bumps, not soft sand. The speed range in our data is 0.3–1.0 m/s.
+
+## Change 3 — Evaluation against baselines
+
+Every result is reported next to simple baselines, per terrain, so we can see whether learning adds anything. Our last model was worse than a constant guess on smooth ground, and nobody noticed until the comparison was made.
+
+**What every evaluation reports**
+
+| Row | What it is | Why it is there |
+| --- | --- | --- |
+| Constant guess | Always predict the most common label value | Beat our model on smooth ground |
+| Geometry only | A height-variation (step/roughness) score from the depth point cloud, no learning | HDIF's "must beat" baseline; rocks are shape |
+| Model | The trained network | The thing under test |
+| Label | The self-supervised label itself | Upper reference: how well the label separates terrains |
+
+**Metrics, per terrain (ground, stones, leaves, grass, asphalt)**
+
+- Error between prediction and label along the driven path.
+- Stones-vs-ground AUC (0.5 = random, 1 = perfect separation).
+- Always the caveat line: until the new-location recording exists, the validation bags double as the test set and share sites with training.
+
+**Done when**
+
+- [ ] One script produces the table and plots for any checkpoint.
+- [ ] Re-run on the current epoch-5 model as the reference result.
+- [ ] Re-run on the Change 1 model.
+
+In Zhu et al., the hand-made rule (TNS) had lower error on one scene and slightly higher AUC on the other, so simple baselines can be hard to beat.
+
+## Change 2 — Geometry layer and worst-wins combination
+
+A geometry map computed from ZED depth, with no training, finds rocks on any site from day one. It is combined with the learned cost by taking the worse of the two. Scheduled after Changes 1 and 3 are tested.
+
+**What changes**
+
+- Build an elevation map (ground height per 10 × 10 cm cell) from the ZED point cloud and odometry.
+- Per cell: step height (largest nearby height jump), slope, roughness (unevenness), as in Zhu et al.'s slope / flatness / height-difference grid.
+- Final cost = the worse of the learned cost and the geometry cost.
+- Cells with no depth (behind rocks, beyond range) get a cautious cost instead of "free".
+
+**Why.** The one thing our vibration label learned, stones, is shape, and shape is visible in depth. A Mars-rover study (Xie et al., 2025) found that its vibration-trained model mostly learned geometry too. A geometry layer does not memorize a site.
+
+**Open questions**
+
+- Thresholds for "too steep" and "too high a step" for our rover's wheels and clearance.
+- Whether the GPU elevation mapping code runs on the original Jetson Nano, or needs a simpler re-implementation.
+- Camera height and tilt calibration: the ground currently appears 13–18 cm too high, which shifts every height.
+
+## Later — Changes 4 and 5
+
+Both aim at generalizing to new places and wait for the new recording campaign.
+
+**Change 4: frozen pretrained image features.** Replace the trained image encoder with features from a large pretrained network (DINOv2) kept frozen, and train only small heads. A frozen encoder describes texture in general terms ("rocky", "sandy") instead of memorizing one site's rubble piles. It is heavy for the original Jetson Nano: either upgrade to a Jetson Orin Nano or use a small distilled backbone. Sources: WVN, FLINT, Learning to Drive on Mars.
+
+**Change 5: uncertainty output.** The model also reports how unfamiliar a place looks, and unfamiliar terrain gets a cautious cost. The ERC terrain will be new, and a confident wrong guess is worse than a cautious one. Sources: WVN (novelty detection), Learning to Drive on Mars (predicts a range, not one number).
+
+## Progress log
+
+Newest first.
+
+| Date | Step | What happened |
+| --- | --- | --- |
+| 2026-12-05 | 0 | Current state committed (ignore rules, val split, AGENTS.md, odometry comparison, preprocessing validation, label-experiment outputs, per-label loss logging, pretrained example, this file). Git holds only files under 1 MB; large generated outputs are ignored, and each REPORT.md says how to regenerate them. |
+| 2026-12-05 | 0, 1, 3 | Plan agreed: commit current code, then Changes 1 and 3; Change 2 after they are tested. Prompt sent to Claude Code. |
+| 2026-12-05 | Baseline | Fine-tuned WayFASTER (epoch 5) evaluated: safe-speed channel about 2× better than a constant guess, μ no better than a constant, stones-vs-ground AUC 0.97 on a same-site validation bag. |
+| 2026-12-03 | Label | Safe-speed vibration label (E8): stones-vs-ground AUC 0.91 on the held-out 10-17 session; failed the speed-independence check (−0.33 vs 0.30). Trained on it as exploratory. |
+| 2026-12-02 | Label | Slip labels (μ/ν) tested against terrain: no label variant separated flat ground from vegetation. |
+
+## Glossary
+
+| Term | Meaning |
+| --- | --- |
+| AUC | Chance that a random point of one class scores higher than a random point of the other; 0.5 = random, 1 = perfect separation |
+| Baseline | A simple method the model must beat to show learning adds value |
+| BEV (bird's-eye view) | Top-down grid map around the rover; here 10 × 10 cm cells |
+| Elevation map | Grid storing ground height per cell |
+| Fourier features | A single number (like speed) expanded into sine/cosine waves so a network uses it |
+| Frozen encoder | A pretrained network used as is, not retrained |
+| Head | Small final part of a network that outputs one kind of prediction |
+| IMU | Motion sensor (accelerations, rotation rates); here inside the ZED 2i |
+| Label | The "correct answer" the model is trained on; ours are generated from the rover's sensors |
+| μ, ν | WayFASTER's slip coefficients for driving forward and turning |
+| Test set | Data touched once, after every choice, never used to change anything |
+| Validation set | Data used during development to make choices, such as picking the best epoch |
+| VaR (Value at Risk) | A "how bad can it get" level; used by Zhu et al. to turn shaking into a [0,1] score |
+
+## Reading list
+
+In suggested reading order.
+
+| # | Paper | Used for |
+| --- | --- | --- |
+| 1 | [How Does It Feel? (Castro et al., ICRA 2023)](https://arxiv.org/abs/2209.10788) | Change 1: vibration cost + speed input |
+| 2 | [Learning-based Traversability Costmap (Zhu et al., 2024)](https://arxiv.org/abs/2406.08187) | Change 1: risk label, turn rate; Change 2: geometric features |
+| 3 | [Elevation Mapping CuPy (Miki et al., IROS 2022)](https://arxiv.org/abs/2204.12876) | Change 2: elevation map |
+| 4 | [Mars Traversability Prediction (Xie et al., 2025)](https://arxiv.org/abs/2509.11082) | Why vibration labels mostly learn geometry |
+| 5 | [TerraPN (Sathyamoorthy et al., IROS 2022)](https://arxiv.org/abs/2202.12873) | Turning a cost into speed limits |
+| 6 | [Wild Visual Navigation (Frey et al., RSS 2023)](https://arxiv.org/abs/2305.08510) | Changes 4–5 |
+| 7 | [FLINT (Bonilla et al., 2026 preprint)](https://arxiv.org/abs/2609.26857) | Running on weak hardware |
+| 8 | [STEP (Fan et al., RSS 2021)](https://arxiv.org/abs/2103.02828) | Change 2: combining risks, unknown cells |
+| 9 | [Learning to Drive on Mars (Chiu et al., 2026)](https://arxiv.org/abs/2609.24952) | Ranking terrain, uncertainty |
+| — | [WayFASTER (Gasparino et al., ICRA 2024)](https://arxiv.org/abs/2402.00683) | Our base model |
