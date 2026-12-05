@@ -89,6 +89,11 @@ Scripts:
 - `video.py` → `video_E1d_E5b.mp4` (asphalt → leaves, 20261115_125625, t = 85–115 s)
 - `report.py` → `report.html`
 
+**Not in git (generated, over 1 MB; regenerate from this directory with the bags in `data/raw`):**
+- `contact_sheets/<bag>.jpg`: `python contact_sheets.py` (`analyse.py` draws them into the timelines only if they exist).
+- `plots/speed.csv`, `plots/trajectory_E1d.csv`: `python analyse.py` (needs `windows/`).
+- `video_E1d_E5b.mp4`: `python video.py 2026-11-15_stryiskiy-park 20261115_125625_v1p0 85 E1d E5b`.
+
 Runtimes: 5 min (E1–E6), 1 min 39 s (E4), about 1 min (analysis). Plot 6 (vs `mu_true`) was skipped because there is no `ground_truth.csv`.
 
 **Implementation choices not spelled out in PLAN.md (I):**
