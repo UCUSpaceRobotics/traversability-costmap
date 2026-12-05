@@ -1,0 +1,36 @@
+{
+  "input": "/tmp/opencode/rhe-identifiable-mixed03/inference-clip002.npz",
+  "checkpoint": "/home/yagodanr-ubuntu/AI/RGB-D_Traversability_Map/traversability-costmap/wayfaster/pretrained/wayfaster_weights_only.pt",
+  "config": "/home/yagodanr-ubuntu/AI/RGB-D_Traversability_Map/traversability-costmap/wayfaster/configs/temporal_model.yaml",
+  "grid_bounds": {
+    "xbound": [
+      -2.0,
+      8.0,
+      0.1
+    ],
+    "ybound": [
+      -5.0,
+      5.0,
+      0.1
+    ],
+    "zbound": [
+      -1.0,
+      2.0,
+      0.2
+    ],
+    "dbound": [
+      0.3,
+      8.0,
+      0.2
+    ]
+  },
+  "device": "AMD Radeon RX 6800 XT",
+  "inference_seconds": 0.6039634860007936,
+  "shape": [
+    1,
+    2,
+    100,
+    100
+  ],
+  "note": "Inference only; no fine-tuning. Maps are in raw model index order."
+}

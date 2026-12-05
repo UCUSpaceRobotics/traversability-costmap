@@ -40,7 +40,7 @@ The bags are hosted on Hugging Face at [ucu-space-robotics/traversability-costma
 
 ## Approach
 
-The model is [WayFASTER](https://github.com/matval/wayfaster) (a copy lives in [wayfaster/](wayfaster/)), a temporal network that takes a short sequence of RGB-D frames and predicts a 2-channel traversability map on a 100×100 grid in front of the rover. Input per clip: 6 RGB images (180×320), a depth-derived voxel cloud, camera intrinsics and camera-to-base extrinsics.
+The model is [WayFASTER](https://github.com/matval/wayfaster) ([paper](https://arxiv.org/abs/2402.00683); a copy of the code lives in [wayfaster/](wayfaster/)), a temporal network that takes a short sequence of RGB-D frames and predicts a 2-channel traversability map on a 100×100 grid in front of the rover. Input per clip: 6 RGB images (180×320), a depth-derived voxel cloud, camera intrinsics and camera-to-base extrinsics.
 
 Pipeline:
 
