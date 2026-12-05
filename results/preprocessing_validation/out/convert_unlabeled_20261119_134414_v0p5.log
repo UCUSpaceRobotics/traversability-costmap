@@ -1,0 +1,7 @@
+[ERROR] 20261119_134414_v0p5: Dynamic TF gap for ('zed2i_camera_center', 'zed2i_left_camera_frame') exceeds 0.2s
+
+[CONVERT] data/raw/2026-11-19_stryiskiy-park/20261119_134414_v0p5 -> results/preprocessing_validation/convert_unlabeled/inference/2026-11-19_stryiskiy-park__20261119_134414_v0p5
+[TF] policy=prefer-dynamic; ^base_footprint T_zed2i_left_camera_frame_optical: base_footprint->base_link=dynamic, base_link->suspension_base_axii_link=static, suspension_base_axii_link->main_body_link=static, main_body_link->zed2i_camera_link=static, zed2i_camera_link->zed2i_camera_center=static, zed2i_camera_center->zed2i_left_camera_frame=dynamic, zed2i_left_camera_frame->zed2i_left_camera_frame_optical=static
+
+Exported 0 recordings/clips from 1 bags. Errors: 1
+ - 20261119_134414_v0p5: Dynamic TF gap for ('zed2i_camera_center', 'zed2i_left_camera_frame') exceeds 0.2s

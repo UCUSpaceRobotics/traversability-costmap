@@ -1,0 +1,83 @@
+
+[CONVERT] data/raw/2026-11-19_stryiskiy-park/20261119_134414_v0p5 -> results/preprocessing_validation/convert_v2/train/2026-11-19_stryiskiy-park__20261119_134414_v0p5
+[TF] policy=prefer-static; ^base_footprint T_zed2i_left_camera_frame_optical: base_footprint->base_link=static, base_link->suspension_base_axii_link=static, suspension_base_axii_link->main_body_link=static, main_body_link->zed2i_camera_link=static, zed2i_camera_link->zed2i_camera_center=static, zed2i_camera_center->zed2i_left_camera_frame=static, zed2i_left_camera_frame->zed2i_left_camera_frame_optical=static
+[WARNING] Static authority explicitly selected on overlapping camera edges; recorded dynamic body attitude may be ignored. Verify physical calibration.
+[TF] policy=prefer-static; ^base_footprint T_zed2i_left_camera_frame_optical: base_footprint->base_link=static, base_link->suspension_base_axii_link=static, suspension_base_axii_link->main_body_link=static, main_body_link->zed2i_camera_link=static, zed2i_camera_link->zed2i_camera_center=static, zed2i_camera_center->zed2i_left_camera_frame=static, zed2i_left_camera_frame->zed2i_left_camera_frame_optical=static
+[WARNING] Static authority explicitly selected on overlapping camera edges; recorded dynamic body attitude may be ignored. Verify physical calibration.
+[TF] policy=prefer-static; ^base_footprint T_zed2i_left_camera_frame_optical: base_footprint->base_link=static, base_link->suspension_base_axii_link=static, suspension_base_axii_link->main_body_link=static, main_body_link->zed2i_camera_link=static, zed2i_camera_link->zed2i_camera_center=static, zed2i_camera_center->zed2i_left_camera_frame=static, zed2i_left_camera_frame->zed2i_left_camera_frame_optical=static
+[WARNING] Static authority explicitly selected on overlapping camera edges; recorded dynamic body attitude may be ignored. Verify physical calibration.
+[TF] policy=prefer-static; ^base_footprint T_zed2i_left_camera_frame_optical: base_footprint->base_link=static, base_link->suspension_base_axii_link=static, suspension_base_axii_link->main_body_link=static, main_body_link->zed2i_camera_link=static, zed2i_camera_link->zed2i_camera_center=static, zed2i_camera_center->zed2i_left_camera_frame=static, zed2i_left_camera_frame->zed2i_left_camera_frame_optical=static
+[WARNING] Static authority explicitly selected on overlapping camera edges; recorded dynamic body attitude may be ignored. Verify physical calibration.
+[RHE] {
+  "source_bag": "/home/yagodanr-ubuntu/UCU/AI/RGB-D_Traversability_Map/traversability-costmap/data/raw/2026-11-19_stryiskiy-park/20261119_134414_v0p5",
+  "method": "odometry-based WayFASTER adaptation; no GNSS/compass bias",
+  "settings": {
+    "max_speed": 2.0,
+    "max_yaw_rate": 1.5,
+    "max_position_error": 0.05,
+    "max_heading_error": 0.1,
+    "max_cmd_age": 0.15,
+    "max_odom_gap": 0.2,
+    "horizon_seconds": 3.0,
+    "future_seconds": 15.0,
+    "sigma_xy": 0.1,
+    "sigma_yaw": 0.15,
+    "prior_sigma": 0.5,
+    "identifiability": "measurement-only Jacobian numerical rank; priors excluded; window valid if mu is identifiable, nu may be NaN",
+    "command_delay_s": 0.26,
+    "command_delay_correlation": 0.6721994361634038,
+    "max_rms_xy": 0.25,
+    "max_rms_yaw": 0.3
+  },
+  "measurements": 6107,
+  "invalid_measurements": 0,
+  "invalid_motion_intervals": 0,
+  "anomaly_reasons": {},
+  "accepted_windows": 5861,
+  "rejected_windows": 246,
+  "window_rejection_reasons": {
+    "incomplete_valid_horizon": 41,
+    "stale_command": 6,
+    "invalid_interval_in_horizon": 59,
+    "unidentifiable_nu": 3384,
+    "optimizer_failure": 140
+  },
+  "valid_runs": 19,
+  "longest_valid_run_s": 125.19998368,
+  "candidate_clips": 4,
+  "exported_clip_count": 4,
+  "exported_duration_s": 223.85000752,
+  "exported_clips": [
+    {
+      "name": "2026-11-19_stryiskiy-park__20261119_134414_v0p5__clip000",
+      "start": "3202.988201824",
+      "end": "3242.388191168",
+      "duration_s": 39.399989344,
+      "image_frames": 40
+    },
+    {
+      "name": "2026-11-19_stryiskiy-park__20261119_134414_v0p5__clip001",
+      "start": "3262.888208768",
+      "end": "3388.088192448",
+      "duration_s": 125.19998368,
+      "image_frames": 40
+    },
+    {
+      "name": "2026-11-19_stryiskiy-park__20261119_134414_v0p5__clip002",
+      "start": "3388.688196992",
+      "end": "3428.188195040",
+      "duration_s": 39.499998048,
+      "image_frames": 40
+    },
+    {
+      "name": "2026-11-19_stryiskiy-park__20261119_134414_v0p5__clip003",
+      "start": "3447.638156448",
+      "end": "3467.388192896",
+      "duration_s": 19.750036448,
+      "image_frames": 34
+    }
+  ],
+  "skipped_clips": []
+}
+
+Exported 4 recordings/clips from 1 bags. Errors: 0

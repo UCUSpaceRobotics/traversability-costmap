@@ -1,0 +1,9 @@
+{
+  "recording": "2026-11-19_stryiskiy-park__20261119_134414_v0p5",
+  "frame_pairs": 299,
+  "moving_pairs": 289,
+  "pnp_total_m": 19.47904526413356,
+  "fused_over_pnp": 0.9106235286823399,
+  "wheels_over_pnp": 1.0437334013083472,
+  "zed_over_pnp": 0.8971324300316518
+}

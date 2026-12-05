@@ -1,0 +1,9 @@
+{
+  "recording": "2026-10-19_ucu-cinema__20261019_152249_v0p5",
+  "frame_pairs": 299,
+  "moving_pairs": 248,
+  "pnp_total_m": 16.47894421568161,
+  "fused_over_pnp": 0.9400986784508715,
+  "wheels_over_pnp": 1.0489055581117264,
+  "zed_over_pnp": 0.9836394383460966
+}

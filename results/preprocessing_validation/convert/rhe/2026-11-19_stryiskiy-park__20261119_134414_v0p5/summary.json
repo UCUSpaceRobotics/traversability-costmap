@@ -1,0 +1,46 @@
+{
+  "source_bag": "/home/yagodanr-ubuntu/UCU/AI/RGB-D_Traversability_Map/traversability-costmap/data/raw/2026-11-19_stryiskiy-park/20261119_134414_v0p5",
+  "method": "odometry-based WayFASTER adaptation; no GNSS/compass bias",
+  "settings": {
+    "max_speed": 1.0,
+    "max_yaw_rate": 1.5,
+    "max_position_error": 0.05,
+    "max_heading_error": 0.1,
+    "max_cmd_age": 0.15,
+    "max_odom_gap": 0.2,
+    "horizon_seconds": 3.0,
+    "future_seconds": 30.0,
+    "sigma_xy": 0.1,
+    "sigma_yaw": 0.15,
+    "prior_sigma": 0.5,
+    "identifiability": "measurement-only Jacobian numerical rank; priors excluded",
+    "max_rms_xy": 0.25,
+    "max_rms_yaw": 0.3
+  },
+  "measurements": 6107,
+  "invalid_measurements": 1,
+  "invalid_motion_intervals": 14,
+  "anomaly_reasons": {
+    "position_discontinuity": 12,
+    "velocity_spike": 1
+  },
+  "accepted_windows": 2477,
+  "rejected_windows": 3630,
+  "window_rejection_reasons": {
+    "incomplete_valid_horizon": 36,
+    "stale_command": 6,
+    "invalid_interval_in_horizon": 640,
+    "unidentifiable_nu": 2934,
+    "optimizer_failure": 159,
+    "position_discontinuity": 12,
+    "velocity_spike": 1,
+    "invalid_measurement": 1
+  },
+  "valid_runs": 18,
+  "longest_valid_run_s": 19.60001296,
+  "candidate_clips": 0,
+  "exported_clip_count": 0,
+  "exported_duration_s": 0,
+  "exported_clips": [],
+  "skipped_clips": []
+}

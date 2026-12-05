@@ -1,0 +1,9 @@
+
+[CONVERT] data/raw/2026-11-19_stryiskiy-park/20261119_134414_v0p5 -> results/preprocessing_validation/convert_unlabeled_static/inference/2026-11-19_stryiskiy-park__20261119_134414_v0p5
+[TF] policy=prefer-static; ^base_footprint T_zed2i_left_camera_frame_optical: base_footprint->base_link=static, base_link->suspension_base_axii_link=static, suspension_base_axii_link->main_body_link=static, main_body_link->zed2i_camera_link=static, zed2i_camera_link->zed2i_camera_center=static, zed2i_camera_center->zed2i_left_camera_frame=static, zed2i_left_camera_frame->zed2i_left_camera_frame_optical=static
+[WARNING] Static authority explicitly selected on overlapping camera edges; recorded dynamic body attitude may be ignored. Verify physical calibration.
+[OK] 300 synchronized pairs; 6107 odom rows; training labels: NO
+
+Exported 1 recordings/clips from 1 bags. Errors: 0
+No supervised labels supplied: inference data is ready; training is NOT ready.
+Create one <bag_name>.csv per bag with timestamp,mu,nu in --labels-dir to enable training.
