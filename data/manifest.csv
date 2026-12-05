@@ -10,7 +10,7 @@ bag,session,terrain,max_speed_ms,duration_s,size_mb,split,notes
 20261019_152249_v0p5,2026-10-19_ucu-cinema,ground,0.5,298,510,train,
 20261019_153122_v0p5,2026-10-19_ucu-cinema,ground;stones,0.5,364,664,train,startup gap at 1.1 s (trim start)
 20261019_154946_v0p3,2026-10-19_ucu-cinema,ground;stones,0.3,263,509,train,startup gap at 0.4 s (trim start)
-20261019_160254_v0p5,2026-10-19_ucu-cinema,ground;stones,0.5,306,543,train,startup gap at 0.8 s (trim start)
+20261019_160254_v0p5,2026-10-19_ucu-cinema,ground;stones,0.5,306,543,val,startup gap at 0.8 s (trim start)
 20261019_162037_v0p8,2026-10-19_ucu-cinema,ground;stones,0.8,273,460,train,
 20261019_170000_v0p5,2026-10-19_ucu-cinema,ground;stones,0.5,349,651,train,startup gap at 0.9 s (trim start)
 20261019_170619_v0p8,2026-10-19_ucu-cinema,ground,0.8,239,433,train,startup gap at 0.3 s (trim start)
@@ -30,7 +30,7 @@ bag,session,terrain,max_speed_ms,duration_s,size_mb,split,notes
 20261119_132000_v1p0,2026-11-19_stryiskiy-park,grass,1.0,113,268,exclude,/rover/odom exceeds the 1.0 speed cap (median 1.37 m/s); ZED odometry path 23% shorter than wheels
 20261119_133925_v1p0,2026-11-19_stryiskiy-park,leaves;grass,1.0,202,514,train,startup gap at 1.4 s (trim start); pose jumps in /rover/odom
 20261119_134414_v0p5,2026-11-19_stryiskiy-park,leaves;grass,0.5,306,788,train,startup gap at 2.3 s (trim start)
-20261119_135047_v0p5,2026-11-19_stryiskiy-park,leaves;grass,0.5,157,417,train,
+20261119_135047_v0p5,2026-11-19_stryiskiy-park,leaves;grass,0.5,157,417,val,
 20261119_135544_v0p8,2026-11-19_stryiskiy-park,asphalt,0.8,118,283,train,
 20261119_142032_v1p0,2026-11-19_stryiskiy-park,asphalt,1.0,141,310,exclude,startup gap at 2.3 s; wheels odom and joint_states start 2.8 s late (trim start); 78 pose jumps in ZED odom
 20261119_142319_v1p0,2026-11-19_stryiskiy-park,asphalt,1.0,189,409,train,ZED topics start 2.6 s late (trim start)
