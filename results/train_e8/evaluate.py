@@ -104,7 +104,7 @@ def main():
                 break
             color, pcloud, intr, extr, path, target, weights, depth_t, depth_m = [x.cuda() for x in batch]
             trav_map, pred_depth, _ = m.model(color, pcloud, intr, extr, depth_t)
-            trav_loss, _ = m.trav_criterion(path, trav_map.float(), target, weights)
+            trav_loss, _, _ = m.trav_criterion(path, trav_map.float(), target, weights)
             depth_loss = m.depth_criterion(pred_depth.float(), depth_t.view(-1, *depth_t.shape[2:]), depth_m.view(-1, *depth_m.shape[2:]))
             # Same sampling as trav_criterion, kept per channel and per point.
             g = c.MODEL.GRID_BOUNDS

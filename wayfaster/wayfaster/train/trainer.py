@@ -84,7 +84,7 @@ class TrainingModule(pl.LightningModule):
         executed_path = path_to_map(path.unsqueeze(1), torch.ones_like(path[...,0,0]).unsqueeze(1), self.map_size, self.map_resolution, self.map_origin)
 
         # Calculate traversability loss
-        trav_loss, _ = self.trav_criterion(path, trav_map, target_trav, trav_weights)
+        trav_loss, _, trav_ch = self.trav_criterion(path, trav_map, target_trav, trav_weights)
 
         # Calculate depth classification loss
         depth_target = depth_target.view(-1, *depth_target.shape[2:])
@@ -104,6 +104,8 @@ class TrainingModule(pl.LightningModule):
         self.log("train_loss", loss, on_step=False, on_epoch=True, sync_dist=True)
         self.log("train_trav_loss", trav_loss, on_step=False, on_epoch=True, sync_dist=True)
         self.log("train_depth_loss", depth_loss, on_step=False, on_epoch=True, sync_dist=True)
+        self.log("train_ch1_loss", trav_ch[0], on_step=False, on_epoch=True, sync_dist=True)
+        self.log("train_ch2_loss", trav_ch[1], on_step=False, on_epoch=True, sync_dist=True)
 
         return loss
 
@@ -128,7 +130,7 @@ class TrainingModule(pl.LightningModule):
         executed_path = path_to_map(path.unsqueeze(1), torch.ones_like(path[...,0,0]).unsqueeze(1), self.map_size, self.map_resolution, self.map_origin)
 
         # Calculate traversability loss
-        trav_loss, trav_error = self.trav_criterion(path, trav_map, target_trav, trav_weights)
+        trav_loss, trav_error, trav_ch = self.trav_criterion(path, trav_map, target_trav, trav_weights)
 
         # Calculate depth classification loss
         depth_target = depth_target.view(-1, *depth_target.shape[2:])
@@ -149,6 +151,8 @@ class TrainingModule(pl.LightningModule):
         self.log("valid_trav_loss", trav_loss, on_step=False, on_epoch=True, sync_dist=True)
         self.log("valid_trav_error", trav_error, on_step=False, on_epoch=True, sync_dist=True)
         self.log("valid_depth_loss", depth_loss, on_step=False, on_epoch=True, sync_dist=True)
+        self.log("valid_ch1_loss", trav_ch[0], on_step=False, on_epoch=True, sync_dist=True)
+        self.log("valid_ch2_loss", trav_ch[1], on_step=False, on_epoch=True, sync_dist=True)
 
         return loss
 
@@ -178,7 +182,7 @@ class TrainingModule(pl.LightningModule):
             target_weights (torch.Tensor): Tensor containing the target weights.
 
         Returns:
-            tuple: Tuple containing the loss and the error.
+            tuple: Tuple containing the loss, the error and the loss per channel.
         """
         # Calculate traversability
         idxu = 2 * (states[...,0] - self.grid_bounds['xbound'][0]) / (self.grid_bounds['xbound'][1] - self.grid_bounds['xbound'][0]) - 1
@@ -193,13 +197,15 @@ class TrainingModule(pl.LightningModule):
         # Calculate loss
         gamma = self.gamma[:traversability.shape[1]].view(1,-1,1).expand(traversability.shape[0],-1,2)
         error = F.smooth_l1_loss(traversability, target_trav, reduction='none', beta=0.1)
-        loss = error * target_weights * gamma
-        loss = torch.mean(loss[mask.squeeze(1),:])
+        loss = (error * target_weights * gamma)[mask.squeeze(1),:]
+        loss_per_channel = loss.mean(0)  # [ch1, ch2]; their mean is the total loss
+        loss = torch.mean(loss)
 
         # Calculate error
         error = torch.mean(error[mask.squeeze(1),:])
 
-        return loss, error
+        return loss, error, loss_per_channel
+
     def depth_criterion(self, prediction, target, mask):
         """
         Calculate the depth classification loss.
