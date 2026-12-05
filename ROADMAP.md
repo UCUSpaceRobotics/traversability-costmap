@@ -32,7 +32,7 @@ Status values: Not started · In progress · Testing · Done
 | Step | Change | What it does | Effort | Depends on | Status |
 | --- | --- | --- | --- | --- | --- |
 | 0 | Commit current code | Every existing change explained and committed, so we know what the code does | hours | — | Done |
-| 1 | Vibration cost conditioned on speed | Replace μ/ν with "how bumpy at speed v"; speed and turn rate become inputs | days | 0 | Not started |
+| 1 | Vibration cost conditioned on speed | Replace μ/ν with "how bumpy at speed v"; speed and turn rate become inputs | days | 0 | In progress |
 | 3 | Evaluation against baselines | Constant guess, geometry-only and label reported next to the model, per terrain | days | 0 | Not started |
 | 2 | Geometry layer + worst-wins combination | Step height, slope, roughness from ZED depth; final cost = the worse of learned and geometry | 1–3 weeks | 1, 3 | Not started |
 | 4 | Frozen pretrained image features | DINOv2-style encoder kept frozen to reduce site memorization | weeks | new data | Not started |
@@ -63,7 +63,7 @@ The model predicts how much the rover will shake in each cell at a given speed, 
 
 **Done when**
 
-- [ ] Both labels computed on existing recordings; the winner chosen by rules fixed in advance (spread of values, stones-vs-ground AUC).
+- [x] Both labels computed on existing recordings; the winner chosen by rules fixed in advance (spread of values, stones-vs-ground AUC).
 - [ ] Model change and partial loading of pretrained weights (everything except the new head) tested on a few batches.
 - [ ] Full conversion and training run by Yagodanr from commands Claude Code hands over.
 - [ ] Results reported with the Change 3 baselines.
@@ -130,6 +130,7 @@ Newest first.
 
 | Date | Step | What happened |
 | --- | --- | --- |
+| 2026-12-05 | 1 | Step 1a: both vibration labels computed on 25 recordings. Stones-vs-ground AUC tied (0.72 HDIF, 0.71 Zhu, pooled over speeds); Zhu's risk-level label wins on the saturation tie-break (0% vs 10%). At one speed both reach 0.90–0.92: speed, not terrain, is the main confound. Waiting for OK before step 1b. |
 | 2026-12-05 | 0 | Current state committed (ignore rules, val split, AGENTS.md, odometry comparison, preprocessing validation, label-experiment outputs, per-label loss logging, pretrained example, this file). Git holds only files under 1 MB; large generated outputs are ignored, and each REPORT.md says how to regenerate them. |
 | 2026-12-05 | 0, 1, 3 | Plan agreed: commit current code, then Changes 1 and 3; Change 2 after they are tested. Prompt sent to Claude Code. |
 | 2026-12-05 | Baseline | Fine-tuned WayFASTER (epoch 5) evaluated: safe-speed channel about 2× better than a constant guess, μ no better than a constant, stones-vs-ground AUC 0.97 on a same-site validation bag. |

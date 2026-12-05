@@ -100,8 +100,10 @@ results/label_experiments/contact_sheets/
 results/label_experiments/plots/speed.csv
 results/label_experiments/plots/trajectory_*.csv
 results/label_experiments/video_*.mp4
+results/label_experiments/vib_labels/distributions.csv
 results/train_e8/train.log
 
 # Third-party paper copy (link in README.md) and the Hugging Face dataset's own LFS rules
 wayfaster.pdf
 data/.gitattributes
+papers/

@@ -156,3 +156,43 @@ Per the plan, the label is **not adopted** and no pipeline changes are made. If 
 - (b) windows where the rover is slowing down excluded.
 
 Either would be a new check, not a rescue of this one.
+
+## 7. Vibration cost labels: HDIF band power vs Zhu VaR (ROADMAP step 1a)
+
+Script `vib_labels.py`, label functions `preprocessing/src/labels/vibration_cost.py` (each paper
+choice cited there), tests `tests/test_vibration_cost.py`. Output `vib_labels/`.
+
+- **Labels.** HDIF: power of vertical acceleration in 1–30 Hz (Welch), last 1 s, divided by the 99th
+  percentile of the training bags and clipped to [0, 1]. Zhu: each sample's deviation from the
+  steady-motion mean, as a half-normal tail probability (risk level), averaged over the window;
+  reported as 1 − risk level so both are costs (0 = smooth). Zhu over 1 s and over 5 IMU samples (50 ms).
+- **Data.** 25 bags (training + annotated); 35,859 annotated windows of 1 s while moving (> 0.2 m/s),
+  one every 0.1 s. Normalisation statistics from training bags only.
+- **Rule (fixed before computing).** Higher stones-vs-ground AUC on pooled cinema 10-19 + 10-17
+  wins; if the two differ by < 0.03, less saturation (share of values ≤ 0.01 or ≥ 0.99) wins.
+
+| label | AUC cinema pooled [95% CI] | AUC 0.5 m/s bags only [CI] | saturated |
+|---|---|---|---|
+| HDIF band power, 1 s | 0.72 [0.52, 0.90] | 0.90 [0.86, 0.94] | 9.6% |
+| **Zhu VaR, 1 s (winner)** | 0.71 [0.50, 0.91] | 0.92 [0.87, 0.96] | 0.0% |
+| Zhu VaR, 5 samples | 0.66 [0.50, 0.80] | 0.75 [0.72, 0.78] | 0.05% |
+
+AUC = chance a random stones window has a higher cost than a random ground window (0.5 = random,
+1 = perfect); CI from resampling whole bags. The 0.5 m/s column is not part of the rule.
+
+- **Winner: Zhu VaR, 1 s, by the saturation tie-break** (AUCs 0.717 vs 0.715).
+- **The pooled AUC is low for both because of speed, not terrain.** Within each bag stones band
+  power is 2–4× ground, but ground at 0.8 m/s (7.9 (m/s²)²) shakes more than stones at
+  0.5 m/s (3.3–5.5). At one speed both labels separate stones well (0.90 / 0.92).
+  Speed as a model input (step 1b) is meant to absorb exactly this.
+- **Zhu's 0% saturation is partly by construction**: averaging tail probabilities squeezes the cost
+  into about 0.06–0.84; typical terrain sits near 0.5 (asphalt median 0.56), not 0.
+- **5-sample window is worse** (0.75 vs 0.92 at 0.5 m/s): 50 ms holds too few samples at 100 Hz.
+  Zhu do not state their IMU rate, so their "five frames" may span more time.
+- Steady-motion fit: mean 9.81 m/s², SD 2.62 m/s² (481k samples, moving > 0.2 m/s and speed change
+  < 0.1 m/s within the window, training bags).
+- Asphalt (park, 0.82 m/s median) and part of leaves score higher than stones (0.40 m/s) for both
+  labels: again speed.
+
+Not in git: `vib_labels/distributions.csv` (3 MB, one row per window); `python vib_labels.py` from
+this folder rewrites it (~1 min, needs `data/raw`).
