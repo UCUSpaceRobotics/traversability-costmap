@@ -1,3 +1,5 @@
+# HISTORICAL (rover_e8 run, results/train_e8). The current code trains one vibration-cost channel and
+# would read only channel 1 (E8) of this dataset: use finetune_rover_vib.yaml.
 # Fine-tune pretrained WayFASTER on rover data. Run from wayfaster/:
 #   python wayfaster/train.py --cfg_file configs/finetune_rover.yaml
 # MODEL/GRID_BOUNDS must stay identical to temporal_model.yaml, or the pretrained weights won't load.

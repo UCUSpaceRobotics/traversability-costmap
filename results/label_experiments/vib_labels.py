@@ -39,10 +39,10 @@ def bag_windows(session, bag):
     acc_z = np.interp(rel(g), rel(imu[:, 0]), Rotation.from_quat(imu[:, 1:5]).apply(imu[:, 5:8])[:, 2])
     path_m = np.interp(rel(g), rel(zed['t']), np.cumsum(np.r_[0., np.hypot(np.diff(zed['x']), np.diff(zed['y']))]))
     gaps = np.interp(rel(g), rel(imu[:, 0]), np.r_[0., np.cumsum(np.diff(imu[:, 0]) / 1e9 > MAX_GAP_S)])
-    e = np.arange(W, len(g), STRIDE)  # window = grid samples (e-W, e], trailing as in HDIF Sec. III-D
+    e = np.arange(W, len(g), STRIDE)  # window = grid samples (e-W, e]; t_s = its centre (vibration_cost.WIN_S)
     h = W // 2
     v1, v2 = (path_m[e - h] - path_m[e - W]) / (h / HZ), (path_m[e] - path_m[e - h]) / (h / HZ)
-    return dict(bag=bag, session=session, acc=acc_z, e=e, t_s=(g[e] - t_rgb) / 1e9,
+    return dict(bag=bag, session=session, acc=acc_z, e=e, t_s=(g[e - W + 1 + W // 2] - t_rgb) / 1e9,
                 speed=(path_m[e] - path_m[e - W]) / WIN_S, steady=np.abs(v2 - v1) < STEADY_DV,
                 ok=gaps[e] == gaps[e - W])
 
@@ -68,6 +68,9 @@ def main():
 
     # Normalisation statistics from training bags only (val bags double as the test set).
     scale = float(np.percentile(d.hdif_raw[train], 99))
+    # source of config/vibration_cost.yaml (copied there once; never recomputed by the converter)
+    train_stats = dict(train_band_power_quantiles={q: float(np.quantile(d.hdif_raw[train], q)) for q in (0, .001, .01, .5, .99, 1)},
+                       n_train_windows=int(train.sum()), n_train_bags=int(d.bag[train].nunique()))
     acc_steady = np.concatenate([b['wins'][(b['steady'] & b['ok'] & (b['speed'] > MIN_SPEED))][:, -STRIDE:].ravel()
                                  for b in bags if man.split[b['bag']] == 'train'])  # each sample once
     mu, sigma = float(acc_steady.mean()), float(acc_steady.std())
@@ -78,13 +81,13 @@ def main():
     d['terrain'] = None
     for s in segs.itertuples():  # window inside a segment for >= 80% of its length, as analyse.load_all
         m = d.bag == s.bag
-        cover = (np.minimum(d.t_s[m], s.t_end) - np.maximum(d.t_s[m] - WIN_S, s.t_start)).clip(lower=0)
+        cover = (np.minimum(d.t_s[m] + WIN_S / 2, s.t_end) - np.maximum(d.t_s[m] - WIN_S / 2, s.t_start)).clip(lower=0)
         d.loc[m & (cover >= .8 * WIN_S).reindex(d.index, fill_value=False), 'terrain'] = s.terrain
     d = d[moving & d.terrain.notna()]
 
     cinema = d[d.session.str.contains('cinema')]
     res = dict(n_windows=len(d), n_bags=int(d.bag.nunique()), hdif_scale_p99=scale, zhu_mu=mu, zhu_sigma=sigma,
-               n_steady_samples=len(acc_steady), labels={})
+               n_steady_samples=len(acc_steady), labels={}, **train_stats)
     for k in LABELS:
         g = lambda x: x.assign(group=x.terrain.map({'stones': 'flat', 'ground': 'veg'}))  # noqa: E731 - 'flat' = stones
         res['labels'][k] = dict(

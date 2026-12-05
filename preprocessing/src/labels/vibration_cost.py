@@ -1,16 +1,26 @@
-"""Two candidate vibration-cost labels (ROADMAP Change 1). Both return a cost: 0 = smooth, higher = rougher.
+"""Vibration-cost labels (ROADMAP Change 1); costs: 0 = smooth, higher = rougher.
+Step 1a compared band_power and var_cost; the trained label is log_cost(band_power), via vibration_labels().
 
 Input: windows of vertical (gravity-axis) acceleration in m/s², shape (..., n). Both papers use the
 robot's z-axis acceleration (HDIF Sec. III-A, Zhu Sec. 2.2). Our IMU sits in the ZED, pitched ~17°
 down (body-frame z mean 9.36, x mean -2.8 m/s² on a cinema bag), so callers rotate the IMU sample into
 the world frame with the IMU orientation and take z, as the E5a / E8 labels already do.
 """
+from pathlib import Path
+
 import numpy as np
+import yaml
+from rosbags.highlevel import AnyReader
 from scipy.signal import welch
 from scipy.special import erfc
+from scipy.spatial.transform import Rotation
+
+CONSTANTS = yaml.safe_load((Path(__file__).resolve().parents[3] / 'config' / 'vibration_cost.yaml').read_text())
+IMU_TOPIC, HZ, MAX_IMU_GAP_S = '/rover/zed2i/imu/data', 100, 0.05
 
 BAND_HZ = (1., 30.)  # HDIF Sec. III-A eq. (1): 1-30 Hz "highly correlates with human-labeled roughness"; < our 50 Hz Nyquist
-WIN_S = 1.0  # HDIF Sec. III-D: "sliding window of the last one second" of IMU data
+WIN_S = 1.0  # HDIF Sec. III-D: one second of IMU data. HDIF takes the last second; we centre it on the pose (±0.5 s, as E8)
+# so the label describes where the rover is, not the 0.3-1 m it drove before reaching it.
 ZHU_FRAMES = 5  # Zhu Sec. 2.4: average over "five consecutive frames" of IMU data at each position
 
 
@@ -44,3 +54,33 @@ def var_cost(win, mu, sigma):
     sample is uniform on [0, 1]), so typical terrain sits at cost 0.5, not 0.
     """
     return 1. - erfc(np.abs(win - mu) / sigma / np.sqrt(2.)).mean(-1)
+
+
+def log_cost(p, c=CONSTANTS):
+    """The trained label: log band power, 1st training percentile -> 0, 99th -> cost_at_p99 (0.9), capped to [0, 1].
+    Log because band power spans 3 orders of magnitude (0.03-75 (m/s²)²) and a linear scale squashes
+    all ground into the bottom 5%. Constants are fixed in config/vibration_cost.yaml."""
+    lo, hi = np.log(c['band_power_p01'] + c['eps']), np.log(c['band_power_p99'] + c['eps'])
+    return np.clip(c['cost_at_p99'] * (np.log(p + c['eps']) - lo) / (hi - lo), 0., 1.)
+
+
+def vibration_labels(bag):
+    """(t_ns, cost) on a 100 Hz grid; each cost describes the 1 s window centred on t_ns (see WIN_S).
+    NaN where the window has an IMU gap. Vertical = world z from the IMU orientation (see module docstring)."""
+    imu = []
+    with AnyReader([bag]) as reader:
+        for conn, _, raw in reader.messages(connections=[c for c in reader.connections if c.topic == IMU_TOPIC]):
+            m = reader.deserialize(raw, conn.msgtype)
+            q, a = m.orientation, m.linear_acceleration
+            imu.append((int(m.header.stamp.sec) * 1_000_000_000 + int(m.header.stamp.nanosec), q.x, q.y, q.z, q.w, a.x, a.y, a.z))
+    if len(imu) < 2:
+        raise ValueError(f'{bag.name}: vibration label needs {IMU_TOPIC}')
+    imu = np.array(imu, dtype=float)
+    it = imu[:, 0].astype(np.int64)
+    g = np.arange(it[0], it[-1], 1e9 / HZ).astype(np.int64)
+    rel = lambda t: (t - g[0]) / 1e9  # noqa: E731
+    acc_z = np.interp(rel(g), rel(it), Rotation.from_quat(imu[:, 1:5]).apply(imu[:, 5:8])[:, 2])
+    gaps = np.interp(rel(g), rel(it), np.r_[0., np.cumsum(np.diff(it) / 1e9 > MAX_IMU_GAP_S)])  # rises inside a gap
+    W = int(WIN_S * HZ)
+    cost = log_cost(band_power(np.lib.stride_tricks.sliding_window_view(acc_z, W), HZ))
+    return g[W // 2:len(g) - W + 1 + W // 2], np.where(gaps[W - 1:] == gaps[:len(g) - W + 1], cost, np.nan)

@@ -32,7 +32,7 @@ Status values: Not started · In progress · Testing · Done
 | Step | Change | What it does | Effort | Depends on | Status |
 | --- | --- | --- | --- | --- | --- |
 | 0 | Commit current code | Every existing change explained and committed, so we know what the code does | hours | — | Done |
-| 1 | Vibration cost conditioned on speed | Replace μ/ν with "how bumpy at speed v"; speed and turn rate become inputs | days | 0 | In progress |
+| 1 | Vibration cost conditioned on speed | Replace μ/ν with "how bumpy at speed v"; speed and turn rate become inputs | days | 0 | Testing |
 | 3 | Evaluation against baselines | Constant guess, geometry-only and label reported next to the model, per terrain | days | 0 | Not started |
 | 2 | Geometry layer + worst-wins combination | Step height, slope, roughness from ZED depth; final cost = the worse of learned and geometry | 1–3 weeks | 1, 3 | Not started |
 | 4 | Frozen pretrained image features | DINOv2-style encoder kept frozen to reduce site memorization | weeks | new data | Not started |
@@ -64,11 +64,31 @@ The model predicts how much the rover will shake in each cell at a given speed, 
 **Done when**
 
 - [x] Both labels computed on existing recordings; the winner chosen by rules fixed in advance (spread of values, stones-vs-ground AUC).
-- [ ] Model change and partial loading of pretrained weights (everything except the new head) tested on a few batches.
+- [x] Model change and partial loading of pretrained weights (everything except the new head) tested on a few batches.
 - [ ] Full conversion and training run by Yagodanr from commands Claude Code hands over.
 - [ ] Results reported with the Change 3 baselines.
 
-**Known limits.** Captures rocks and bumps, not soft sand. The speed range in our data is 0.3–1.0 m/s.
+**As built (step 1b).**
+
+- Label: log of HDIF band power (1–30 Hz, Welch, 1 s window centred on the pose). The 1st and 99th
+  percentiles of the training recordings map to 0 and 0.9, capped at 1. Constants are fixed in
+  `config/vibration_cost.yaml`. Zhu's risk label was dropped: Spearman 0.983 with band power, same information.
+- Head: the pretrained 3×3 layer, then per cell [BEV features, 3-layer MLP of Fourier features of |v| and |ω|]
+  → small MLP → sigmoid. m = 16, σ = 1. Loss: MSE (HDIF). Sampling: 2 rough : 1 smooth, where a sample is
+  rough if its path's mean label is in the top quarter.
+- Converter flag `--vib-label`. Training config `wayfaster/configs/finetune_rover_vib.yaml`.
+- `results/train_e8/evaluate.py` no longer runs on the new code; step 3 rewrites it.
+
+**What a controller would need (not changed).** WayFASTER's MPC reads two maps (μ, ν) once per plan.
+With this head it would instead:
+
+- call `TravNet.cost(features, v, ω)` for the speeds it considers (e.g. 0.3 / 0.5 / 0.8 m/s);
+- turn cost into a speed limit per cell (fastest speed whose cost stays under a chosen limit), or add cost
+  × weight to its objective;
+- drop its slip model, which used μ and ν to scale the commanded motion.
+
+**Known limits.** Captures rocks and bumps, not soft sand. Labels are blurred over about one rover
+length: a 1 s window covers 0.3–1 m of path, and the IMU feels all four wheels. The speed range in our data is 0.3–1.0 m/s.
 
 ## Change 3 — Evaluation against baselines
 
@@ -130,6 +150,8 @@ Newest first.
 
 | Date | Step | What happened |
 | --- | --- | --- |
+| 2026-12-05 | 1 | Step 1b: one vibration-cost output conditioned on speed and turn rate. Label = log band power, 1 s window centred on the pose (centring changed AUCs by ≤ 0.001), constants fixed in `config/vibration_cost.yaml`. Tested on one recording: conversion works, pretrained weights load except the new head, loss falls 0.0225 → 0.0032 in 30 steps on 2 batches. Full conversion and training handed to Yagodanr. |
+| 2026-12-05 | 1 | Spearman between the two candidate labels 0.983 overall (asphalt 0.86): same information, so band power only. |
 | 2026-12-05 | 1 | Step 1a: both vibration labels computed on 25 recordings. Stones-vs-ground AUC tied (0.72 HDIF, 0.71 Zhu, pooled over speeds); Zhu's risk-level label wins on the saturation tie-break (0% vs 10%). At one speed both reach 0.90–0.92: speed, not terrain, is the main confound. Waiting for OK before step 1b. |
 | 2026-12-05 | 0 | Current state committed (ignore rules, val split, AGENTS.md, odometry comparison, preprocessing validation, label-experiment outputs, per-label loss logging, pretrained example, this file). Git holds only files under 1 MB; large generated outputs are ignored, and each REPORT.md says how to regenerate them. |
 | 2026-12-05 | 0, 1, 3 | Plan agreed: commit current code, then Changes 1 and 3; Change 2 after they are tested. Prompt sent to Claude Code. |

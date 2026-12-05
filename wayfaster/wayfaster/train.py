@@ -3,7 +3,7 @@ import argparse
 import pytorch_lightning as pl
 import torchvision.transforms as transforms
 
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, WeightedRandomSampler
 from pytorch_lightning.loggers import WandbLogger
 from pytorch_lightning.strategies import DDPStrategy
 from pytorch_lightning.callbacks import ModelCheckpoint, LearningRateMonitor
@@ -39,13 +39,13 @@ def main():
         transforms.ToTensor()])
 
     train_dataset = Dataset(configs, configs.DATASET.TRAIN_DATA, transform=transform, train=True)
-    valid_dataset = Dataset(configs, configs.DATASET.VALID_DATA, weights=train_dataset.weights)
+    valid_dataset = Dataset(configs, configs.DATASET.VALID_DATA)
 
     train_loader = DataLoader(
         train_dataset,
         batch_size  = configs.TRAINING.BATCHSIZE,
         num_workers = configs.TRAINING.WORKERS,
-        shuffle     = True,
+        sampler     = WeightedRandomSampler(train_dataset.sample_weights(), len(train_dataset)),
         drop_last   = True,
         pin_memory  = True
     )
@@ -65,8 +65,14 @@ def main():
         print('Loading saved network from {}'.format(configs.MODEL.LOAD_NETWORK))
         # shortcut: weights_only rejects full Lightning .ckpt (EasyDict hparams); use a tensor-only file like pretrained/wayfaster_weights_only.pt
         pretrained_dict = torch.load(configs.MODEL.LOAD_NETWORK, map_location='cpu', weights_only=True)['state_dict']
-        # Load only the network: TrainingModule.gamma depends on TRAINING.HORIZON/GAMMA of this run, not of pretraining
-        model.model.load_state_dict({k.removeprefix('model.'): v for k, v in pretrained_dict.items() if k.startswith('model.')})
+        # Load only the network: TrainingModule.gamma depends on TRAINING.HORIZON/GAMMA of this run, not of pretraining.
+        # The old (mu, nu) output layer travmap_head.3 has no counterpart; speed_mlp, cost_head and fourier_b are new.
+        own = model.model.state_dict()
+        loaded = {k.removeprefix('model.'): v for k, v in pretrained_dict.items()
+                  if k.removeprefix('model.') in own and own[k.removeprefix('model.')].shape == v.shape}
+        missing, _ = model.model.load_state_dict(loaded, strict=False)
+        assert all(k.split('.')[0] in ('speed_mlp', 'cost_head', 'fourier_b') for k in missing), missing
+        print(f'Loaded {len(loaded)} tensors; new (not loaded): {missing}')
 
     # Initialize logger
     wandb_logger = WandbLogger(

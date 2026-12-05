@@ -43,7 +43,8 @@ class TrainingModule(pl.LightningModule):
             image_dim=configs.MODEL.LATENT_DIM,
             temporal_length=configs.MODEL.TIME_LENGTH,
             predict_depth=configs.MODEL.PREDICT_DEPTH,
-            fuse_pcloud=configs.MODEL.FUSE_PCLOUD
+            fuse_pcloud=configs.MODEL.FUSE_PCLOUD,
+            vibration_cost=True
         )
 
         # Set grid bounds
@@ -84,7 +85,7 @@ class TrainingModule(pl.LightningModule):
         executed_path = path_to_map(path.unsqueeze(1), torch.ones_like(path[...,0,0]).unsqueeze(1), self.map_size, self.map_resolution, self.map_origin)
 
         # Calculate traversability loss
-        trav_loss, _, trav_ch = self.trav_criterion(path, trav_map, target_trav, trav_weights)
+        trav_loss, _ = self.trav_criterion(path, trav_map, target_trav, trav_weights)
 
         # Calculate depth classification loss
         depth_target = depth_target.view(-1, *depth_target.shape[2:])
@@ -104,8 +105,6 @@ class TrainingModule(pl.LightningModule):
         self.log("train_loss", loss, on_step=False, on_epoch=True, sync_dist=True)
         self.log("train_trav_loss", trav_loss, on_step=False, on_epoch=True, sync_dist=True)
         self.log("train_depth_loss", depth_loss, on_step=False, on_epoch=True, sync_dist=True)
-        self.log("train_ch1_loss", trav_ch[0], on_step=False, on_epoch=True, sync_dist=True)
-        self.log("train_ch2_loss", trav_ch[1], on_step=False, on_epoch=True, sync_dist=True)
 
         return loss
 
@@ -130,7 +129,7 @@ class TrainingModule(pl.LightningModule):
         executed_path = path_to_map(path.unsqueeze(1), torch.ones_like(path[...,0,0]).unsqueeze(1), self.map_size, self.map_resolution, self.map_origin)
 
         # Calculate traversability loss
-        trav_loss, trav_error, trav_ch = self.trav_criterion(path, trav_map, target_trav, trav_weights)
+        trav_loss, trav_error = self.trav_criterion(path, trav_map, target_trav, trav_weights)
 
         # Calculate depth classification loss
         depth_target = depth_target.view(-1, *depth_target.shape[2:])
@@ -151,8 +150,6 @@ class TrainingModule(pl.LightningModule):
         self.log("valid_trav_loss", trav_loss, on_step=False, on_epoch=True, sync_dist=True)
         self.log("valid_trav_error", trav_error, on_step=False, on_epoch=True, sync_dist=True)
         self.log("valid_depth_loss", depth_loss, on_step=False, on_epoch=True, sync_dist=True)
-        self.log("valid_ch1_loss", trav_ch[0], on_step=False, on_epoch=True, sync_dist=True)
-        self.log("valid_ch2_loss", trav_ch[1], on_step=False, on_epoch=True, sync_dist=True)
 
         return loss
 
@@ -173,38 +170,36 @@ class TrainingModule(pl.LightningModule):
 
     def trav_criterion(self, states, trav_map, target_trav, target_weights):
         """
-        Calculate the traversability loss.
+        Vibration-cost loss at the driven path points (ROADMAP Change 1).
 
         Args:
-            states (torch.Tensor): Tensor containing the states.
-            trav_map (torch.Tensor): Tensor containing the traversability map.
-            target_trav (torch.Tensor): Tensor containing the target traversability.
-            target_weights (torch.Tensor): Tensor containing the target weights.
+            states (torch.Tensor): (B, T, 5) path x, y, yaw, measured speed v, turn rate w; inf = padding.
+            trav_map (torch.Tensor): BEV features from TravNet (B, C, X, Y).
+            target_trav (torch.Tensor): (B, T, 1) vibration cost label.
+            target_weights (torch.Tensor): (B, T, 1) 1 = labelled, 0 = no label.
 
         Returns:
-            tuple: Tuple containing the loss, the error and the loss per channel.
+            tuple: loss and the unweighted mean squared error over labelled points.
         """
-        # Calculate traversability
         idxu = 2 * (states[...,0] - self.grid_bounds['xbound'][0]) / (self.grid_bounds['xbound'][1] - self.grid_bounds['xbound'][0]) - 1
         idxv = 2 * (states[...,1] - self.grid_bounds['ybound'][0]) / (self.grid_bounds['ybound'][1] - self.grid_bounds['ybound'][0]) - 1
         grid = torch.stack((-idxv, -idxu), -1).unsqueeze(1)
-        mask = (grid[...,0] >= -1) * (grid[...,0] <= 1) * (grid[...,1] >= -1) * (grid[...,1] <= 1)
+        mask = ((grid[...,0] >= -1) * (grid[...,0] <= 1) * (grid[...,1] >= -1) * (grid[...,1] <= 1)).squeeze(1)
+        # Padding is inf: zero it so no NaN enters the head (a NaN would poison gradients even if masked later).
+        grid = torch.where(mask[:, None, :, None], grid, 0.)
+        speed = torch.where(mask[..., None], states[..., 3:5], 0.)
 
-        # Sample from map
-        traversability = F.grid_sample(trav_map, grid, align_corners=True)
-        traversability = traversability.permute((0,2,3,1)).squeeze(1)
+        # Features at each path point + the speed actually driven there -> predicted cost (B, T)
+        features = F.grid_sample(trav_map, grid, align_corners=True)
+        cost = self.model.cost(features, speed[..., 0].unsqueeze(1), speed[..., 1].unsqueeze(1))[:, 0, 0]
 
-        # Calculate loss
-        gamma = self.gamma[:traversability.shape[1]].view(1,-1,1).expand(traversability.shape[0],-1,2)
-        error = F.smooth_l1_loss(traversability, target_trav, reduction='none', beta=0.1)
-        loss = (error * target_weights * gamma)[mask.squeeze(1),:]
-        loss_per_channel = loss.mean(0)  # [ch1, ch2]; their mean is the total loss
-        loss = torch.mean(loss)
+        # HDIF Sec. III-C trains the cost with MSE.
+        error = (cost - target_trav[..., 0]) ** 2
+        gamma = self.gamma[:error.shape[1]].view(1, -1)
+        loss = torch.mean((error * target_weights[..., 0] * gamma)[mask])
+        error = torch.mean(error[mask & (target_weights[..., 0] > 0)])
 
-        # Calculate error
-        error = torch.mean(error[mask.squeeze(1),:])
-
-        return loss, error, loss_per_channel
+        return loss, error
 
     def depth_criterion(self, prediction, target, mask):
         """
@@ -257,9 +252,8 @@ class TrainingModule(pl.LightningModule):
         pcloud = pcloud.reshape(-1, *pcloud.shape[2:])
         log_batch("pcloud", pcloud)
 
-        # Traversability predictions
-        log_batch("mu", trav_map[:, :1])
-        log_batch("nu", trav_map[:, 1:])
+        # Vibration cost map at 0.5 m/s, driving straight
+        log_batch("cost_0p5", self.model.cost(trav_map, 0.5, 0.))
 
         # Depth prediction
         n_d = (

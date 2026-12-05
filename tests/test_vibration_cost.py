@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'preprocessing'))
-from src.labels.vibration_cost import band_power, normalise_band_power, var_cost  # noqa: E402
+from src.labels.vibration_cost import CONSTANTS, band_power, log_cost, normalise_band_power, var_cost  # noqa: E402
 
 HZ = 100
 T = np.arange(HZ) / HZ  # one 1 s window
@@ -26,6 +26,15 @@ class BandPowerTests(unittest.TestCase):
         p = band_power(w, HZ)
         self.assertAlmostEqual(p[1] / p[0], 9, delta=.01)
         np.testing.assert_allclose(normalise_band_power(p, p[1] / 2), [p[0] / p[1] * 2, 1.])
+
+
+class LogCostTests(unittest.TestCase):
+    def test_fixed_points_and_caps(self):
+        c = CONSTANTS
+        np.testing.assert_allclose(log_cost(np.array([c['band_power_p01'], c['band_power_p99']])), [0., .9], atol=1e-12)
+        self.assertEqual(log_cost(0.), 0.)  # eps keeps zero vibration finite
+        self.assertEqual(log_cost(1e6), 1.)
+        self.assertTrue(.55 < log_cost(5.27) < .65)  # training median: mid-scale, not squashed near 0
 
 
 class VarCostTests(unittest.TestCase):

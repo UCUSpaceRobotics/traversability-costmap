@@ -194,5 +194,21 @@ AUC = chance a random stones window has a higher cost than a random ground windo
 - Asphalt (park, 0.82 m/s median) and part of leaves score higher than stones (0.40 m/s) for both
   labels: again speed.
 
+### Update: centred window and the trained label (step 1b)
+
+- **Window centred on the pose** (±0.5 s, as E8) instead of HDIF's trailing second, so a label
+  describes where the rover is, not the 0.3–1 m it drove before. Re-run with the centred window:
+  every AUC moved by ≤ 0.001, saturation unchanged, Spearman between the two labels still 0.983
+  (asphalt 0.861). Terrain segments last tens of seconds, so a 0.5 s shift only touches their edges.
+  The percentile constants did not change (same set of windows, only their timestamps move).
+- **Labels are still blurred over about one rover length.** A 1 s window at 0.3–1 m/s covers
+  0.3–1 m of ground, and the IMU in the ZED feels all four wheels: the shaking at a pose comes from
+  wheels up to roughly a rover length ahead of or behind the pose point. A single stone shows up as
+  cost along about a metre of path, not in the one 10 cm cell it lies in.
+- **Trained label** (Spearman 0.983 ≥ 0.9, so band power only): log band power, 1st percentile of the
+  training recordings → 0, 99th → 0.9, capped at 1 (`log_cost`). The constants are fixed in
+  `config/vibration_cost.yaml` (1st percentile 0.152, 99th 30.8 (m/s²)², from 17 training
+  recordings, 49,516 windows while moving) and are reused for all future data.
+
 Not in git: `vib_labels/distributions.csv` (3 MB, one row per window); `python vib_labels.py` from
 this folder rewrites it (~1 min, needs `data/raw`).

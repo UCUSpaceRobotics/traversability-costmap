@@ -30,13 +30,13 @@ def read_manifest(file: Path | None) -> dict:
         return {(r['session'], r['bag']): r['split'] for r in reader}
 
 
-def convert_bag(bag: Path, output: Path, args, label_file: Path | None, rhe_labels=None, e8=None) -> dict:
+def convert_bag(bag: Path, output: Path, args, label_file: Path | None, rhe_labels=None, e8=None, vib=None) -> dict:
     limits = ValidationLimits.from_args(args)
     with staged_recording(output) as stage:
-        return _convert_bag(bag, stage, args, label_file, limits, rhe_labels, e8)
+        return _convert_bag(bag, stage, args, label_file, limits, rhe_labels, e8, vib)
 
 
-def _convert_bag(bag, output, args, label_file, limits, rhe_labels=None, e8=None):
+def _convert_bag(bag, output, args, label_file, limits, rhe_labels=None, e8=None, vib=None):
     rgb_dir, depth_dir = output / 'rgb', output / 'depth'
     rgb_dir.mkdir(); depth_dir.mkdir()
     with AnyReader([bag]) as reader:
@@ -131,6 +131,8 @@ def _convert_bag(bag, output, args, label_file, limits, rhe_labels=None, e8=None
                                       for i in range(2)])
             if e8 is not None:  # EXPLORATORY: channel 1 = E8 safe-speed label (NaN = masked), channel 2 = RHE mu
                 labels = np.column_stack((e8_at(state_ns, e8), labels[:, 0]))
+            if vib is not None:  # ROADMAP Change 1: one channel, log band-power vibration cost (NaN = masked)
+                labels = e8_at(state_ns, vib)[:, None]
         with (output / ('states.csv' if labels is not None else 'states_unlabeled.csv')).open('w', newline='') as handle:
             writer = csv.writer(handle)
             writer.writerow(['timestamp', 'position', 'quaternion', 'action'] + (['traversability'] if labels is not None else []))
@@ -174,7 +176,8 @@ def _convert_bag(bag, output, args, label_file, limits, rhe_labels=None, e8=None
             'trainable': labels is not None,
             'rhe_clip_interval_ns': state_range,
             'rhe_method': 'odometry-based WayFASTER adaptation' if rhe_labels is not None else None,
-            'label_channels': (['e8_safe_speed (EXPLORATORY)', 'rhe_mu'] if e8 is not None else
+            'label_channels': (['vibration_cost (log band power, config/vibration_cost.yaml)'] if vib is not None else
+                               ['e8_safe_speed (EXPLORATORY)', 'rhe_mu'] if e8 is not None else
                                ['rhe_mu', 'rhe_nu'] if rhe_labels is not None else ['mu', 'nu']),
         }
         (output / 'preprocessing.json').write_text(json.dumps(info, indent=2))

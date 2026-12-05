@@ -15,7 +15,7 @@ class Dataset(DataLoader.Dataset):
     """
     Custom Dataset for handling image and state data.
     """
-    def __init__(self, configs, data_path, transform=None, weights=None, train=False):
+    def __init__(self, configs, data_path, transform=None, train=False):
         """
         Initialize the Dataset object.
 
@@ -23,7 +23,6 @@ class Dataset(DataLoader.Dataset):
             configs (object): Configuration object containing dataset parameters.
             data_path (list): List of paths to the dataset directories.
             transform (callable, optional): A function/transform to apply to the data. Defaults to None.
-            weights (numpy.ndarray, optional): Precomputed weights for the dataset. Defaults to None.
             train (bool, optional): Whether the dataset is for training. Defaults to False.
         """
         print("Initializing dataset...")
@@ -43,7 +42,6 @@ class Dataset(DataLoader.Dataset):
         self.max_translation_aug = configs.AUGMENTATIONS.MAX_TRANSLATION
         self.max_rotation_aug = configs.AUGMENTATIONS.MAX_ROTATION
 
-        self.bin_width = 0.2
         self.dtype = torch.float32
 
         self.map_size = (
@@ -72,17 +70,6 @@ class Dataset(DataLoader.Dataset):
                 if len(formatted_data['image_timestamp']) >= self.n_frames:
                     self.rosbags.append(formatted_data)
                     self.bag_sizes.append(self.bag_sizes[-1] + len(formatted_data['image_timestamp']) - self.n_frames + 1)
-
-        if weights is None:
-            # Get dataset statistics
-            self.weights, self.bins = self.prepare_weights()
-        else:
-            self.weights = weights
-            self.bins = np.linspace(0, 1, int(1/self.bin_width)+1)
-
-        if self.verbose:    
-            print('weights:', self.weights)
-            print('bins:', self.bins)
 
         print("Dataset initialized!")
 
@@ -235,14 +222,9 @@ class Dataset(DataLoader.Dataset):
             depth_target_list.append(depth_target)
             depth_mask_list.append(depth_mask)
 
-        # Get traversability weights
-        weight_idxs = np.digitize(traversability, self.bins[:-1]) - 1
-        trav_weights = np.zeros_like(traversability)
-        trav_weights[:,0] = self.weights[weight_idxs[:,0],0]
-        trav_weights[:,1] = self.weights[weight_idxs[:,1],1]
-        # Rover RHE leaves nu NaN where it was unobservable: no loss for that coefficient.
+        # No per-bin loss weights: rough samples are oversampled instead (sample_weights). NaN label = no loss.
         missing = ~np.isfinite(traversability)
-        trav_weights[missing] = 0
+        trav_weights = (~missing).astype(float)
         traversability = np.where(missing, 0., traversability)
 
         # Because we have a single camera
@@ -531,31 +513,22 @@ class Dataset(DataLoader.Dataset):
 
         return np.stack(temporal_grid)
     
-    def prepare_weights(self):
-        """
-        Prepare weights for the dataset based on the traversability distribution.
+    def sample_weights(self):
+        """Sampling weights giving rough : smooth = 2 : 1 in expectation (HDIF Sec. IV-A: "We enforce a 2:1
+        ratio of high to low cost frames"). HDIF gives no threshold; ours: a sample is rough if the mean
+        label over its horizon is in the top quarter of this dataset's samples."""
+        means = []
+        for bag in self.rosbags:
+            ts = np.asarray(bag['states_timestamp'])
+            label = np.asarray(bag['traversability'])[:, 0]
+            for t0 in bag['image_timestamp'][:len(bag['image_timestamp']) - self.n_frames + 1]:
+                x = label[(ts >= t0) & (ts < t0 + self.horizon * self.dt)]  # the states get_states() reads
+                means.append(np.nanmean(x) if np.isfinite(x).any() else -np.inf)
+        means = np.asarray(means)
+        assert len(means) == len(self)
+        rough = means >= np.quantile(means[np.isfinite(means)], .75)
+        return np.where(rough, 2 / rough.sum(), 1 / (~rough).sum())
 
-        Returns:
-            tuple: Weights and bins for the dataset.
-        """
-        label = []
-        for data in self.rosbags:
-            traversability = data['traversability']
-            label.extend(traversability)
-
-        # Flatten the entire list of numpy arrays
-        label = np.asarray(label)
-
-        # Calculate histogram
-        values = np.zeros((int(1/self.bin_width), 2))
-        values[:,0], _ = np.histogram(label[np.isfinite(label[:,0]),0], bins=int(1/self.bin_width), range=(0,1), density=True)
-        values[:,1], bins = np.histogram(label[np.isfinite(label[:,1]),1], bins=int(1/self.bin_width), range=(0,1), density=True)
-
-        # Smooth out the distribution using a Gaussian kernel
-        values = gaussian_filter1d(values, sigma=1.0, axis=0, mode='constant')
-
-        return 1/values, bins
-    
     def sample_transformation(self):
         """
         Sample a random transformation for data augmentation.
