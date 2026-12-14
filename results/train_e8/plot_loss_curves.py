@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Per-epoch train/val loss of the rover_e8 fine-tune, read from the offline wandb run's history.
+"""Per-epoch train/val loss of a fine-tune, read from its local wandb run file(s).
 
 wandb 0.31 has no Python reader for .wandb files, so the block-record log is parsed directly.
-Run from the repo root:
-  <venv>/bin/python results/train_e8/plot_loss_curves.py wayfaster/wandb/offline-run-20261203_223857-uycg6y0n/run-uycg6y0n.wandb
-Writes results/train_e8/loss_per_epoch.csv and loss_curves.png.
+Several files = one run resumed into a new wandb run; their epochs are joined. Run from the repo root:
+  <venv>/bin/python results/train_e8/plot_loss_curves.py results/train_e8 'rover_e8 fine-tune (EXPLORATORY label)' \
+      wayfaster/wandb/offline-run-20261203_223857-uycg6y0n/run-uycg6y0n.wandb
+Writes <out_dir>/loss_per_epoch.csv and loss_curves.png.
 """
 import json
 import struct
@@ -17,7 +18,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 from wandb.proto import wandb_internal_pb2 as pb  # noqa: E402
 
-HERE = Path(__file__).resolve().parent
+OUT, TITLE, FILES = Path(sys.argv[1]), sys.argv[2], sys.argv[3:]
 BLOCK = 32768
 
 
@@ -42,7 +43,7 @@ def records(path):
 
 
 rows = []
-for d in records(sys.argv[1]):
+for d in (d for f in FILES for d in records(f)):
     r = pb.Record()
     r.ParseFromString(d)
     if r.WhichOneof('record_type') == 'history':
@@ -51,14 +52,14 @@ for d in records(sys.argv[1]):
 cols = ['train_loss', 'valid_loss', 'train_trav_loss', 'valid_trav_loss', 'train_depth_loss', 'valid_depth_loss']
 ep = pd.DataFrame([r for r in rows if any(c in r for c in cols)])
 ep = ep.groupby('epoch')[cols].first().reset_index()
-ep.to_csv(HERE / 'loss_per_epoch.csv', index=False)
+ep.to_csv(OUT / 'loss_per_epoch.csv', index=False)
 print(ep.round(4).to_string(index=False))
 
 BLUE, ORANGE, INK, INK2 = '#257de0', '#f47230', '#1f1f1f', '#6b6b6b'
 best = int(ep.valid_loss.idxmin())
 fig, axes = plt.subplots(1, 3, figsize=(13, 3.8))
 for ax, (key, title) in zip(axes, [('loss', 'Total loss (what training minimises)'),
-                                   ('trav_loss', 'Traversability part (channel 1 + μ)'),
+                                   ('trav_loss', 'Traversability part'),
                                    ('depth_loss', 'Depth part')]):
     for split, c, name in [('train', BLUE, 'train'), ('valid', ORANGE, 'validation')]:
         y = ep[f'{split}_{key}']
@@ -76,7 +77,11 @@ for ax, (key, title) in zip(axes, [('loss', 'Total loss (what training minimises
         ax.spines[s].set_visible(False)
 axes[0].text(best, axes[0].get_ylim()[1], f' best val (epoch {best}) = saved checkpoint',
              va='top', fontsize=8, color=INK2)
+best_trav = int(ep.valid_trav_loss.idxmin())
+if best_trav != best:
+    axes[1].axvline(best_trav, color=ORANGE, lw=1, ls=':')
+    axes[1].text(best_trav, axes[1].get_ylim()[1], f' lowest val (epoch {best_trav})', va='top', fontsize=8, color=INK2)
 axes[0].legend(frameon=False, fontsize=9, loc='center right')
-fig.suptitle('rover_e8 fine-tune (EXPLORATORY label): loss per epoch', fontsize=11, x=0.01, ha='left', color=INK)
+fig.suptitle(f'{TITLE}: loss per epoch', fontsize=11, x=0.01, ha='left', color=INK)
 fig.tight_layout()
-fig.savefig(HERE / 'loss_curves.png', dpi=130)
+fig.savefig(OUT / 'loss_curves.png', dpi=130)
