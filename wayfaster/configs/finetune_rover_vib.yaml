@@ -5,7 +5,7 @@ TAG: 'finetune_rover_vib'   # checkpoints go to checkpoints/<TAG>/
 
 DATASET:
     # ROADMAP Change 1: one channel = vibration cost (log band power, config/vibration_cost.yaml). Produced by:
-    #   preprocess_wayfaster.py convert --input data/raw --output wayfaster/dataset/rover_vib --manifest data/manifest.csv --rhe --vib-label --tf-policy prefer-static
+    #   preprocess_wayfaster.py convert --input data/raw --output wayfaster/dataset/rover_vib --manifest data/manifest.csv --vib-label --tf-policy prefer-static
     TRAIN_DATA: ['dataset/rover_vib/train']
     VALID_DATA: ['dataset/rover_vib/val']   # whole held-out recordings, never frames of a train recording
 

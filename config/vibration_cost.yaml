@@ -8,3 +8,4 @@ band_power_p01: 0.15190559045127183   # 1st percentile -> cost 0
 band_power_p99: 30.80675365657448     # 99th percentile -> cost 0.9, leaving room for rougher terrain later
 cost_at_p99: 0.9
 eps: 0.001                            # added before the log; 150x below the 1st percentile, only matters at zero vibration
+min_speed_mps: 0.2                    # label NaN (no loss) where the pose's /rover/odom speed is <= this (percentiles above: windows with ZED speed > 0.2)

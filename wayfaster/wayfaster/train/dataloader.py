@@ -71,13 +71,24 @@ class Dataset(DataLoader.Dataset):
                     self.rosbags.append(formatted_data)
                     self.bag_sizes.append(self.bag_sizes[-1] + len(formatted_data['image_timestamp']) - self.n_frames + 1)
 
-        print("Dataset initialized!")
+        # Mean label over the path points get_states() reads, per sample; NaN = no labelled point (e.g. a stop:
+        # the vibration label is masked below min_speed_mps). Such samples would add no traversability loss: skip them.
+        means = []
+        for bag in self.rosbags:
+            ts = np.asarray(bag['states_timestamp'])
+            label = np.asarray(bag['traversability'])[:, 0]
+            for t0 in bag['image_timestamp'][:len(bag['image_timestamp']) - self.n_frames + 1]:
+                t = t0 + np.arange(self.horizon) * self.dt
+                x = label[np.searchsorted(ts, t[t < ts[-1]])]
+                means.append(np.nanmean(x) if np.isfinite(x).any() else np.nan)
+        means = np.asarray(means)
+        self.keep = np.flatnonzero(np.isfinite(means))
+        self.label_means = means[self.keep]
+        print(f"Dataset initialized! Skipped {len(means) - len(self.keep)} of {len(means)} samples "
+              f"({1 - len(self.keep) / max(len(means), 1):.1%}) with no labelled path point.")
 
     def __len__(self):
-        length = 0
-        for bag in self.rosbags:
-            length += len(bag['image_timestamp']) - self.n_frames + 1
-        return length
+        return len(self.keep)
 
     def __getitem__(self, idx):
         """
@@ -97,6 +108,7 @@ class Dataset(DataLoader.Dataset):
                 traversability: torch.Tensor<float> (300, 2)
                     array containing (mu, nu)
         """
+        idx = int(self.keep[idx])  # index among all samples, including skipped ones
         # Find the rosbag that contains this data index
         bag_idx = bisect.bisect_right(self.bag_sizes, idx)-1
         # Get the respective rosbag data
@@ -517,16 +529,7 @@ class Dataset(DataLoader.Dataset):
         """Sampling weights giving rough : smooth = 2 : 1 in expectation (HDIF Sec. IV-A: "We enforce a 2:1
         ratio of high to low cost frames"). HDIF gives no threshold; ours: a sample is rough if the mean
         label over its horizon is in the top quarter of this dataset's samples."""
-        means = []
-        for bag in self.rosbags:
-            ts = np.asarray(bag['states_timestamp'])
-            label = np.asarray(bag['traversability'])[:, 0]
-            for t0 in bag['image_timestamp'][:len(bag['image_timestamp']) - self.n_frames + 1]:
-                x = label[(ts >= t0) & (ts < t0 + self.horizon * self.dt)]  # the states get_states() reads
-                means.append(np.nanmean(x) if np.isfinite(x).any() else -np.inf)
-        means = np.asarray(means)
-        assert len(means) == len(self)
-        rough = means >= np.quantile(means[np.isfinite(means)], .75)
+        rough = self.label_means >= np.quantile(self.label_means, .75)
         return np.where(rough, 2 / rough.sum(), 1 / (~rough).sum())
 
     def sample_transformation(self):

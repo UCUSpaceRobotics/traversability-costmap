@@ -11,6 +11,7 @@ from rosbags.highlevel import AnyReader
 from .base import (DEPTH_TOPIC, RGB_TOPIC, interpolated_labels, matrix_csv,
                    normalize_frame, save_depth_png, vector_csv)
 from .labels.e8_vibration import at as e8_at
+from .labels.vibration_cost import CONSTANTS as VIB
 from .output import staged_recording
 from .recording import read_metadata
 from .synchronization import iter_rgbd_pairs
@@ -113,7 +114,12 @@ def _convert_bag(bag, output, args, label_file, limits, rhe_labels=None, e8=None
         exported_states = sorted(combined.values(), key=lambda s: s[0])
         stamps = np.array([s[0] for s in exported_states], dtype=np.float64) / 1e9
         labels = interpolated_labels(stamps, label_file, args.max_label_gap) if label_file else None
-        if rhe_labels is not None:
+        if vib is not None:  # ROADMAP Change 1: one channel, log band-power vibration cost (NaN = no loss)
+            # rhe_labels is a clean-odometry run here; only its time range was used (state_range above).
+            state_ns = np.array([s[0] for s in exported_states], dtype=np.int64)
+            moving = np.abs([s[3][0] for s in exported_states]) > VIB['min_speed_mps']  # action[0] = measured v
+            labels = np.where(moving, e8_at(state_ns, vib), np.nan)[:, None]
+        elif rhe_labels is not None:
             # Only a single uninterrupted accepted run reaches this function.
             # Relative integer times avoid epoch-float rounding during labeling.
             label_ns = np.array([r['timestamp_ns'] for r in rhe_labels], dtype=np.int64)
@@ -131,8 +137,6 @@ def _convert_bag(bag, output, args, label_file, limits, rhe_labels=None, e8=None
                                       for i in range(2)])
             if e8 is not None:  # EXPLORATORY: channel 1 = E8 safe-speed label (NaN = masked), channel 2 = RHE mu
                 labels = np.column_stack((e8_at(state_ns, e8), labels[:, 0]))
-            if vib is not None:  # ROADMAP Change 1: one channel, log band-power vibration cost (NaN = masked)
-                labels = e8_at(state_ns, vib)[:, None]
         with (output / ('states.csv' if labels is not None else 'states_unlabeled.csv')).open('w', newline='') as handle:
             writer = csv.writer(handle)
             writer.writerow(['timestamp', 'position', 'quaternion', 'action'] + (['traversability'] if labels is not None else []))
@@ -175,7 +179,8 @@ def _convert_bag(bag, output, args, label_file, limits, rhe_labels=None, e8=None
             'labels': str(label_file.resolve()) if label_file else None,
             'trainable': labels is not None,
             'rhe_clip_interval_ns': state_range,
-            'rhe_method': 'odometry-based WayFASTER adaptation' if rhe_labels is not None else None,
+            'rhe_method': (None if vib is not None or rhe_labels is None else 'odometry-based WayFASTER adaptation'),
+            'clip_selection': ('clean-odometry run' if vib is not None else 'RHE run' if rhe_labels is not None else None),
             'label_channels': (['vibration_cost (log band power, config/vibration_cost.yaml)'] if vib is not None else
                                ['e8_safe_speed (EXPLORATORY)', 'rhe_mu'] if e8 is not None else
                                ['rhe_mu', 'rhe_nu'] if rhe_labels is not None else ['mu', 'nu']),

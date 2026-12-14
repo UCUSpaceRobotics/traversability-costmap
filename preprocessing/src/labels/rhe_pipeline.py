@@ -683,6 +683,34 @@ def generate_rhe(bag, args, output):
     return segments, summary
 
 
+def clean_odometry_segments(bag, args):
+    """Clips for the vibration cost (ROADMAP Change 1): maximal runs of clean odometry, at least
+    --future-seconds long. Clean = no gap, timestamp fault, speed/yaw-rate spike or pose jump
+    (detect_odom_anomalies, same --rhe-max-* limits). Commands and mu/nu play no role."""
+    odom, _, _ = read_bag(bag, args.odom_topic)
+    if len(odom) < 3:
+        raise ValueError('Clip selection needs odometry')
+    if any((s.frame, s.child) != (normalize_frame(args.odom_frame), normalize_frame(args.base_frame)) for s in odom):
+        raise ValueError('Odometry parent/child frames do not match the selected base')
+    limits = dict(max_speed=args.rhe_max_speed, max_yaw_rate=args.rhe_max_yaw_rate,
+                  max_position_error=args.rhe_max_position_error,
+                  max_heading_error=args.rhe_max_heading_error)
+    valid, interval_valid, reasons, intervals = detect_odom_anomalies(odom, args.max_odom_gap, **limits)
+    ok = valid & np.r_[True, interval_valid[:-1]]  # a sample joins a run only if the step into it is clean
+    rows = [dict(timestamp_ns=s.t_ns, timestamp=format_timestamp(s.t_ns), valid=int(k)) for s, k in zip(odom, ok)]
+    segments = continuous_label_segments(rows, args.future_seconds)
+    runs = continuous_label_segments(rows, 0.)
+    duration = lambda s: (s[-1]['timestamp_ns'] - s[0]['timestamp_ns']) / 1e9  # noqa: E731
+    summary = dict(
+        source_bag=str(bag.resolve()), method='clean-odometry runs (vibration cost, ROADMAP Change 1)',
+        settings=dict(**limits, max_odom_gap=args.max_odom_gap, future_seconds=args.future_seconds),
+        measurements=len(odom), recording_s=(odom[-1].t_ns - odom[0].t_ns) / 1e9,
+        anomaly_reasons=dict(Counter(r for rs in (*reasons, *intervals) for r in rs if r not in ('end_of_recording', 'invalid_measurement'))),
+        clean_runs=len(runs), clean_s=sum(map(duration, runs)), longest_clean_run_s=max(map(duration, runs), default=0.),
+        candidate_clips=len(segments), exported_clip_count=0, exported_duration_s=0., exported_clips=[], skipped_clips=[])
+    return segments, summary
+
+
 def estimate(args):
     with args.input.open(newline='') as f:
         data=list(csv.DictReader(f))

@@ -1,3 +1,5 @@
+import glob
+import os
 import torch
 import argparse
 import pytorch_lightning as pl
@@ -82,7 +84,8 @@ def main():
 
     # Two checkpoints per run (one folder per run, so runs never mix): the best epoch by valid_loss,
     # and the latest epoch, overwritten every epoch. No save_last: Lightning only rewrites last.ckpt
-    # when a new best is saved, so it silently froze at the best epoch.
+    # when a new best is saved, so it silently froze at the best epoch. The latest one is a full checkpoint
+    # (optimizer, epoch, callback state) so an interrupted run can resume from it.
     checkpoint_callback = ModelCheckpoint(
         dirpath             = f'checkpoints/{configs.TAG}',
         filename            = 'checkpoint_{epoch}-{valid_loss:.4f}',
@@ -93,7 +96,7 @@ def main():
         dirpath             = f'checkpoints/{configs.TAG}',
         filename            = 'last-{epoch}',
         monitor             = None,
-        save_weights_only   = True,
+        save_weights_only   = False,
         save_top_k          = 1)
 
     lr_monitor = LearningRateMonitor(logging_interval='epoch')
@@ -113,7 +116,13 @@ def main():
         callbacks=[checkpoint_callback, latest_callback, lr_monitor],
     )
 
-    trainer.fit(model, train_loader, valid_loader)
+    # Resume an interrupted run (e.g. a power cut) of this TAG from its newest last-{epoch}.ckpt.
+    # A new run needs a new TAG, or a finished run "resumes" at max_epochs and does nothing.
+    last = sorted(glob.glob(f'checkpoints/{configs.TAG}/last-*.ckpt'), key=os.path.getmtime)
+    if last:
+        print(f'Resuming from {last[-1]}')
+    # weights_only=False: our own checkpoint holds the EasyDict config, which torch's safe loader refuses.
+    trainer.fit(model, train_loader, valid_loader, ckpt_path=last[-1] if last else None, weights_only=False)
 
 if __name__ == "__main__":
     main()

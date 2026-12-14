@@ -90,6 +90,11 @@ Scripts:
 - `report.py` → `report.html`
 
 **Not in git (generated, over 1 MB; regenerate from this directory with the bags in `data/raw`):**
+- `windows/<bag>.csv` (25 files, 20 MB; read by `analyse.py`, `e8.py analyse`, `results/train_e8/*.py`):
+  `python experiments.py --jobs 4` writes the 19 bags of 10-19, 11-15 and 11-19 (5 min), and
+  `python e8.py features` writes the six 10-17 bags (2 min 9 s; it also rewrites `e4/pairs_<bag>.csv`).
+  About 7 min in total. Checked 2026-12-14: `python experiments.py --bag 20261119_142319_v1p0` rewrote
+  that bag's file byte-identical.
 - `contact_sheets/<bag>.jpg`: `python contact_sheets.py` (`analyse.py` draws them into the timelines only if they exist).
 - `plots/speed.csv`, `plots/trajectory_E1d.csv`: `python analyse.py` (needs `windows/`).
 - `video_E1d_E5b.mp4`: `python video.py 2026-11-15_stryiskiy-park 20261115_125625_v1p0 85 E1d E5b`.
@@ -209,6 +214,26 @@ AUC = chance a random stones window has a higher cost than a random ground windo
   training recordings → 0, 99th → 0.9, capped at 1 (`log_cost`). The constants are fixed in
   `config/vibration_cost.yaml` (1st percentile 0.152, 99th 30.8 (m/s²)², from 17 training
   recordings, 49,516 windows while moving) and are reused for all future data.
+
+### Update: which driving becomes training data (step 1b, revised 2026-12-14)
+
+- **Clips no longer come from RHE.** `convert --vib-label` cuts a recording only where `/rover/odom` is
+  faulty: a gap over 0.2 s, a timestamp fault, a speed or turn-rate spike (over 2 m/s or 1.5 rad/s), or a
+  pose jump (pose step more than 5 cm or 0.1 rad away from what the measured velocity predicts). μ/ν
+  validity no longer plays any role. A clip still needs 15 s of clean odometry after its last image (the
+  model's 15 s future path).
+- **Slow stretches stay inside clips; their labels are masked instead of cut.** The label is NaN (no
+  loss) where the pose's speed is ≤ 0.2 m/s (`min_speed_mps` in `config/vibration_cost.yaml`) or
+  its 1 s window has an IMU gap. Cutting at every stop would throw away the images and the path
+  around it. A training sample whose whole path has no labelled point is skipped
+  (`Dataset.keep`).
+- **Measured on the 19 train + val recordings (5,626 s of driving):** clips 3,318 s with RHE, 4,195 s now
+  (75% of the recording time); time that can start a sample (clip minus the 15 s future) 2,376 s → 3,174 s
+  (+34%). 3,930 s of the new clips carry a label. 20261119_142319 went from 0 to 48 s of clips.
+  Skipped samples (no labelled path point): 318 of 31,779 (1.0%; sample starts approximated every 0.1 s).
+- **Still lost:** the five 1.0 m/s park recordings keep only 22–44% of their time: they hold 286 of the
+  450 pose jumps and 70 of the 75 speed spikes counted over all 19 recordings. The cinema recordings
+  keep 68–100%.
 
 Not in git: `vib_labels/distributions.csv` (3 MB, one row per window); `python vib_labels.py` from
 this folder rewrites it (~1 min, needs `data/raw`).

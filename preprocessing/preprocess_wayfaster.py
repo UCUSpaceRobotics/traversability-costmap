@@ -27,7 +27,7 @@ from rosbags.highlevel import AnyReader
 from src.base import ODOM_TOPIC, resolve_bags
 from src.convert import InsufficientFramesError, convert_bag, read_manifest
 from src.labels.e8_vibration import e8_labels
-from src.labels.rhe_pipeline import generate_rhe
+from src.labels.rhe_pipeline import clean_odometry_segments, generate_rhe
 from src.labels.vibration_cost import vibration_labels
 from src.make_npz import decode_matrix, get_extrinsics_original, voxelize_mm
 from src.output import atomic_write_text, save_npz_exclusive, exclusive_lock
@@ -62,16 +62,17 @@ def _run_convert(args) -> None:
         label_file = ((args.labels_dir / f'{bag.name}.csv') if args.labels_dir else None)
         if label_file and not label_file.exists():
             label_file = None
-        if args.require_labels and label_file is None and not args.rhe:
+        if args.require_labels and label_file is None and not (args.rhe or args.vib_label):
             errors.append(f'{bag.name}: missing label CSV; cannot train')
             print('[ERROR]', errors[-1])
             continue
         target = args.output / split / name
         print(f'\n[CONVERT] {bag} -> {target}')
         try:
-            if args.rhe:
-                diagnostic_dir = args.output / 'rhe' / name
-                segments, summary = generate_rhe(bag, args, diagnostic_dir)
+            if args.rhe or args.vib_label:
+                diagnostic_dir = args.output / ('rhe' if args.rhe else 'clips') / name
+                segments, summary = (generate_rhe(bag, args, diagnostic_dir) if args.rhe else
+                                     clean_odometry_segments(bag, args))
                 e8 = e8_labels(bag) if args.e8_label else None
                 vib = vibration_labels(bag) if args.vib_label else None
                 try:
@@ -95,7 +96,7 @@ def _run_convert(args) -> None:
                     atomic_write_text(diagnostic_dir / 'summary.json', json.dumps(summary, indent=2) + '\n')
                     print('[RHE]', json.dumps(summary, indent=2))
                 if args.require_labels and not summary['exported_clips']:
-                    raise ValueError('No RHE clips have complete labels, image history and future coverage')
+                    raise ValueError('No clips have complete labels, image history and future coverage')
             else:
                 info = convert_bag(bag, target, args, label_file)
                 print(f"[OK] {info['rgbd_pairs_written']} synchronized pairs; "
@@ -129,8 +130,8 @@ def _run_convert(args) -> None:
             print(' -', err)
         raise SystemExit(1)
     if all(not label_ready for records in groups.values() for _, label_ready in records):
-        if args.rhe:
-            print('No training clips exported. Inspect the per-bag rhe/*/summary.json; no invalid labels were filled.')
+        if args.rhe or args.vib_label:
+            print('No training clips exported. Inspect the per-bag rhe/*/ or clips/*/summary.json; no invalid labels were filled.')
         else:
             print('No supervised labels supplied: inference data is ready; training is NOT ready.')
             print('Create one <bag_name>.csv per bag with timestamp,mu,nu in --labels-dir to enable training.')
@@ -267,7 +268,8 @@ def main():
     p.add_argument('--e8-label', action='store_true',
                    help='EXPLORATORY, with --rhe: channel 1 = E8 vibration safe-speed label, channel 2 = RHE mu')
     p.add_argument('--vib-label', action='store_true',
-                   help='With --rhe (RHE only picks the continuous clips): one channel = vibration cost (ROADMAP Change 1)')
+                   help='One channel = vibration cost (ROADMAP Change 1); clips = clean-odometry runs, not RHE. '
+                        'Label NaN (no loss) below min_speed_mps (config/vibration_cost.yaml) or across an IMU gap')
     p.add_argument('--require-labels', action='store_true', help='Fail if any included bag lacks labels')
     p.add_argument('--max-label-gap', type=float, default=0.11)
     p.add_argument('--odom-topic', default=ODOM_TOPIC)
@@ -302,15 +304,15 @@ def main():
     args = parser.parse_args()
     if getattr(args, 'e8_label', False) and not args.rhe:
         parser.error('--e8-label needs --rhe (its clips and mu channel come from RHE)')
-    if getattr(args, 'vib_label', False) and (not args.rhe or args.e8_label):
-        parser.error('--vib-label needs --rhe (for its clips) and excludes --e8-label')
-    if getattr(args, 'rhe', False):
+    if getattr(args, 'vib_label', False) and args.rhe:
+        parser.error('--vib-label selects its own clips from clean odometry; drop --rhe')
+    if getattr(args, 'rhe', False) or getattr(args, 'vib_label', False):
         if args.labels_dir or args.odom_topic != ODOM_TOPIC:
-            parser.error('--rhe uses /rover/odom and cannot be combined with --labels-dir')
+            parser.error('--rhe/--vib-label use /rover/odom and cannot be combined with --labels-dir')
         if args.future_seconds == 0:
             args.future_seconds = 15.
         if args.future_seconds < 10 or args.min_frames < 6:
-            parser.error('--rhe requires >=10 future seconds and >=6 image frames')
+            parser.error('--rhe/--vib-label require >=10 future seconds and >=6 image frames')
     for name in ('rhe_horizon_seconds', 'max_cmd_age', 'rhe_max_speed', 'rhe_max_yaw_rate',
                  'rhe_max_position_error', 'rhe_max_heading_error'):
         value = getattr(args, name, 1.)

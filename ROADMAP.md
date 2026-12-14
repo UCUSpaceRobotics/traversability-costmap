@@ -77,6 +77,11 @@ The model predicts how much the rover will shake in each cell at a given speed, 
   → small MLP → sigmoid. m = 16, σ = 1. Loss: MSE (HDIF). Sampling: 2 rough : 1 smooth, where a sample is
   rough if its path's mean label is in the top quarter.
 - Converter flag `--vib-label`. Training config `wayfaster/configs/finetune_rover_vib.yaml`.
+- Clips: cut only where `/rover/odom` is faulty (gap, speed spike, pose jump), no longer by RHE/μ validity.
+  Slow stretches stay inside clips: the label is masked (no loss) at ≤ 0.2 m/s (`min_speed_mps`) or across
+  an IMU gap, rather than cut. Samples with no labelled path point are skipped (about 1%). Gives 34% more
+  sample-start time than the RHE clips (2,376 → 3,174 s); details in `results/label_experiments/REPORT.md` §7.
+- `train.py` resumes an interrupted run from the newest full `last-{epoch}.ckpt` of the same TAG.
 - `results/train_e8/evaluate.py` no longer runs on the new code; step 3 rewrites it.
 
 **What a controller would need (not changed).** WayFASTER's MPC reads two maps (μ, ν) once per plan.
@@ -107,6 +112,8 @@ Every result is reported next to simple baselines, per terrain, so we can see wh
 
 - Error between prediction and label along the driven path.
 - Stones-vs-ground AUC (0.5 = random, 1 = perfect separation).
+- Predicted cost vs speed per terrain (model queried at several speeds on the driven cells). It must rise
+  with speed; a flat curve means the model ignored the speed input.
 - Always the caveat line: until the new-location recording exists, the validation bags double as the test set and share sites with training.
 
 **Done when**
@@ -150,6 +157,7 @@ Newest first.
 
 | Date | Step | What happened |
 | --- | --- | --- |
+| 2026-12-14 | 1 | Clips for the vibration label no longer depend on RHE: cut only at odometry faults; slow stretches kept with masked labels (≤ 0.2 m/s), samples with no labelled point skipped (1%). Sample-start time 2,376 → 3,174 s (+34%) on 19 recordings; 20261119_142319 0 → 48 s of clips. Training resumes from the latest checkpoint after an interruption. `windows/` CSVs ignored, regeneration command in the label REPORT (~7 min). Step 3 gains a cost-vs-speed plot. Tested on one/two recordings; full conversion and training handed to Yagodanr. |
 | 2026-12-05 | 1 | Step 1b: one vibration-cost output conditioned on speed and turn rate. Label = log band power, 1 s window centred on the pose (centring changed AUCs by ≤ 0.001), constants fixed in `config/vibration_cost.yaml`. Tested on one recording: conversion works, pretrained weights load except the new head, loss falls 0.0225 → 0.0032 in 30 steps on 2 batches. Full conversion and training handed to Yagodanr. |
 | 2026-12-05 | 1 | Spearman between the two candidate labels 0.983 overall (asphalt 0.86): same information, so band power only. |
 | 2026-12-05 | 1 | Step 1a: both vibration labels computed on 25 recordings. Stones-vs-ground AUC tied (0.72 HDIF, 0.71 Zhu, pooled over speeds); Zhu's risk-level label wins on the saturation tie-break (0% vs 10%). At one speed both reach 0.90–0.92: speed, not terrain, is the main confound. Waiting for OK before step 1b. |

@@ -7,6 +7,7 @@ import unittest
 import sys
 from pathlib import Path
 from types import SimpleNamespace as NS
+from unittest import mock
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -16,7 +17,7 @@ from src.labels.rhe_pipeline import (Command, Odom, _normalize_inputs, compare_p
                           integrate_commands_zoh, nearest_hold_commands,
                           produce_samples, rollout, solve_window, planar_yaw,
                           detect_odom_anomalies, command_interval_fresh, estimate_rows,
-                          continuous_label_segments)
+                          continuous_label_segments, clean_odometry_segments)
 from src.validation import format_timestamp, interpolate_state, ValidationLimits
 
 
@@ -308,5 +309,19 @@ class ClipTests(unittest.TestCase):
         self.assertEqual(continuous_label_segments(rows, 30.), [])
         rows.append(dict(timestamp_ns=30_000_000_000, valid=1))
         self.assertEqual(len(continuous_label_segments(rows, 30.)), 1)
+
+    def test_vibration_clips_split_only_at_odometry_faults(self):
+        odom = [odom_at(10+i/10, x=.3*i/10, w=0.) for i in range(400)]  # 40 s straight: RHE could not identify nu here
+        odom[200].p[0] += .11  # pose jump into and out of sample 200
+        args = NS(odom_topic='/rover/odom', odom_frame='odom', base_frame='base_footprint', max_odom_gap=.2,
+                  rhe_max_speed=2., rhe_max_yaw_rate=1.5, rhe_max_position_error=.05, rhe_max_heading_error=.1,
+                  future_seconds=15.)
+        with mock.patch('src.labels.rhe_pipeline.read_bag', return_value=(odom, [], {})):
+            clips, summary = clean_odometry_segments(Path('bag'), args)
+            self.assertEqual([(c[0]['timestamp_ns'], c[-1]['timestamp_ns']) for c in clips],
+                             [(10_000_000_000, 29_900_000_000), (30_200_000_000, 49_900_000_000)])
+            self.assertEqual(summary['anomaly_reasons'], {'position_discontinuity': 2})
+            args.future_seconds = 20.
+            self.assertEqual(clean_odometry_segments(Path('bag'), args)[0], [])
 
 if __name__=='__main__': unittest.main()
