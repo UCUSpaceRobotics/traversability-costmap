@@ -1,0 +1,285 @@
+{
+  "caveat": "Validation bags double as the test set and share sites with training.",
+  "weights": "checkpoints/finetune_rover_vib/wayfaster_vib_epoch3.pt",
+  "n_samples": 2860,
+  "constant_value": 0.645,
+  "all": {
+    "n_points": 415782,
+    "model": {
+      "spearman": 0.6598166684075923,
+      "coverage": 1.0,
+      "mse": 0.016597050261104286
+    },
+    "speed_only": {
+      "spearman": 0.08147360818346705,
+      "coverage": 1.0,
+      "mse": 0.028699542429083756
+    },
+    "constant": {
+      "spearman": null,
+      "coverage": 1.0,
+      "mse": 0.10676075536332373
+    },
+    "geometry": {
+      "spearman": 0.492488887285674,
+      "coverage": 0.495300421855684
+    },
+    "old_finetune": {
+      "spearman": 0.5517032087688918,
+      "coverage": 1.0
+    },
+    "label_itself": {
+      "spearman": 1.0,
+      "coverage": 1.0
+    }
+  },
+  "ground": {
+    "n_points": 181743,
+    "model": {
+      "spearman": 0.21456634954980808,
+      "coverage": 1.0,
+      "mse": 0.01453150086168704
+    },
+    "speed_only": {
+      "spearman": 0.11519746776358408,
+      "coverage": 1.0,
+      "mse": 0.012046956844896152
+    },
+    "constant": {
+      "spearman": null,
+      "coverage": 1.0,
+      "mse": 0.08891868722787138
+    },
+    "geometry": {
+      "spearman": 0.012964527903161062,
+      "coverage": 0.5147213372729623
+    },
+    "old_finetune": {
+      "spearman": 0.15505318307421595,
+      "coverage": 1.0
+    },
+    "label_itself": {
+      "spearman": 1.0,
+      "coverage": 1.0
+    }
+  },
+  "stones": {
+    "n_points": 66594,
+    "model": {
+      "spearman": 0.29605185511937715,
+      "coverage": 1.0,
+      "mse": 0.01692369599551355
+    },
+    "speed_only": {
+      "spearman": 0.12786936719212294,
+      "coverage": 1.0,
+      "mse": 0.060092699566433976
+    },
+    "constant": {
+      "spearman": null,
+      "coverage": 1.0,
+      "mse": 0.017675468719959005
+    },
+    "geometry": {
+      "spearman": 0.09624755965572718,
+      "coverage": 0.5625882211610655
+    },
+    "old_finetune": {
+      "spearman": 0.20304983049613984,
+      "coverage": 1.0
+    },
+    "label_itself": {
+      "spearman": 0.9999999999999998,
+      "coverage": 1.0
+    }
+  },
+  "leaves": {
+    "n_points": 123412,
+    "model": {
+      "spearman": 0.16060314731324823,
+      "coverage": 1.0,
+      "mse": 0.018594933498276272
+    },
+    "speed_only": {
+      "spearman": 0.09166227713525263,
+      "coverage": 1.0,
+      "mse": 0.036106115266539555
+    },
+    "constant": {
+      "spearman": null,
+      "coverage": 1.0,
+      "mse": 0.1980514094475593
+    },
+    "geometry": {
+      "spearman": 0.0871121751305606,
+      "coverage": 0.43319936472952386
+    },
+    "old_finetune": {
+      "spearman": 0.002675375859665557,
+      "coverage": 1.0
+    },
+    "label_itself": {
+      "spearman": 1.0,
+      "coverage": 1.0
+    }
+  },
+  "grass": {
+    "n_points": 1587,
+    "model": {
+      "spearman": 0.030547311101913992,
+      "coverage": 1.0,
+      "mse": 0.01702902944333025
+    },
+    "speed_only": {
+      "spearman": 0.03722898323368496,
+      "coverage": 1.0,
+      "mse": 0.08937888900378192
+    },
+    "constant": {
+      "spearman": null,
+      "coverage": 1.0,
+      "mse": 0.32223657013981316
+    },
+    "geometry": {
+      "spearman": 0.12077185576912501,
+      "coverage": 0.4845620667926906
+    },
+    "old_finetune": {
+      "spearman": 0.06169853574878183,
+      "coverage": 1.0
+    },
+    "label_itself": {
+      "spearman": 1.0,
+      "coverage": 1.0
+    }
+  },
+  "asphalt": "no validation data",
+  "auc_stones_vs_ground": {
+    "model": 0.9074600967420742,
+    "speed_only": 0.5683038011870369,
+    "constant": 0.5,
+    "geometry": 0.6243703604516292,
+    "old_finetune": 0.9726477286117968,
+    "label_itself": 0.9134178794956822
+  },
+  "ci95": {
+    "all/model": [
+      0.014385573158551034,
+      0.01898345860605716
+    ],
+    "all/speed_only": [
+      0.02239780002168049,
+      0.034253833877015354
+    ],
+    "all/constant": [
+      0.08448104951562085,
+      0.13111413573848274
+    ],
+    "grass/model": [
+      0.016637042948069045,
+      0.020784260067932606
+    ],
+    "grass/speed_only": [
+      0.08914917477344249,
+      0.09157955133043374
+    ],
+    "grass/constant": [
+      0.3218243960730638,
+      0.32227959457266797
+    ],
+    "ground/model": [
+      0.01182237329914218,
+      0.018240871107525626
+    ],
+    "ground/speed_only": [
+      0.009985556609978461,
+      0.013707301429410944
+    ],
+    "ground/constant": [
+      0.0786473591473547,
+      0.09988105283042079
+    ],
+    "leaves/model": [
+      0.014549017531475313,
+      0.023954367454982757
+    ],
+    "leaves/speed_only": [
+      0.030066943472088065,
+      0.04223508552898374
+    ],
+    "leaves/constant": [
+      0.17532402215583504,
+      0.2203852551196561
+    ],
+    "stones/model": [
+      0.010561348733581145,
+      0.026064214527821053
+    ],
+    "stones/speed_only": [
+      0.0479490940076199,
+      0.06830519611195855
+    ],
+    "stones/constant": [
+      0.014311234065442796,
+      0.023195752387944656
+    ],
+    "auc/model": [
+      0.8402045959130098,
+      0.9597250068371385
+    ],
+    "auc/speed_only": [
+      0.5452172716387335,
+      0.5895223085557058
+    ],
+    "auc/constant": [
+      0.5,
+      0.5
+    ],
+    "auc/geometry": [
+      0.5427835001230894,
+      0.6896517217234114
+    ],
+    "auc/old_finetune": [
+      0.9573212015751633,
+      0.9858416981145691
+    ],
+    "auc/label_itself": [
+      0.8662149472613672,
+      0.9480497629669549
+    ]
+  },
+  "speed_check": {
+    "grass": {
+      "model_at_0.3": 0.14479963366918713,
+      "model_at_0.5": 0.16446133253245118,
+      "model_at_0.8": 0.40378792649653433,
+      "label_v_0.2_0.4": 0.09862265379377431,
+      "label_v_0.4_0.6": 0.07875534028151729,
+      "label_v_0.6_0.9": 0.06755304263431033
+    },
+    "ground": {
+      "model_at_0.3": 0.38049199840059317,
+      "model_at_0.5": 0.40796354605712465,
+      "model_at_0.8": 0.5853636561818062,
+      "label_v_0.2_0.4": 0.3727876932935836,
+      "label_v_0.4_0.6": 0.3650120110636635,
+      "label_v_0.6_0.9": 0.4494393645945946
+    },
+    "leaves": {
+      "model_at_0.3": 0.22084360682678347,
+      "model_at_0.5": 0.2451658757709056,
+      "model_at_0.8": 0.4956456472731177,
+      "label_v_0.2_0.4": 0.2138412169087853,
+      "label_v_0.4_0.6": 0.21044342460063722,
+      "label_v_0.6_0.9": 0.25258769085400573
+    },
+    "stones": {
+      "model_at_0.3": 0.5317880426466347,
+      "model_at_0.5": 0.556829376430309,
+      "model_at_0.8": 0.6730742241316034,
+      "label_v_0.2_0.4": 0.5800704077279734,
+      "label_v_0.4_0.6": 0.5745669366509503,
+      "label_v_0.6_0.9": 0.698761305339196
+    }
+  }
+}

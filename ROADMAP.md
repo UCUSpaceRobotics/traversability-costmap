@@ -33,8 +33,8 @@ Status values: Not started · In progress · Testing · Done
 | --- | --- | --- | --- | --- | --- |
 | 0 | Commit current code | Every existing change explained and committed, so we know what the code does | hours | — | Done |
 | 1 | Vibration cost conditioned on speed | Replace μ/ν with "how bumpy at speed v"; speed and turn rate become inputs | days | 0 | Testing |
-| 3 | Evaluation against baselines | Constant guess, geometry-only and label reported next to the model, per terrain | days | 0 | Not started |
-| 2 | Geometry layer + worst-wins combination | Step height, slope, roughness from ZED depth; final cost = the worse of learned and geometry | 1–3 weeks | 1, 3 | Not started |
+| 3 | Evaluation against baselines | Constant guess, geometry-only and label reported next to the model, per terrain | days | 0 | Done |
+| 2 | Geometry layer + worst-wins combination | Step height, slope, roughness from ZED depth; final cost = the worse of learned and geometry | 1–3 weeks | 1, 3 | Next |
 | 4 | Frozen pretrained image features | DINOv2-style encoder kept frozen to reduce site memorization | weeks | new data | Not started |
 | 5 | Uncertainty output | Unfamiliar terrain gets a cautious cost | weeks | 4 | Not started |
 
@@ -118,9 +118,9 @@ Every result is reported next to simple baselines, per terrain, so we can see wh
 
 **Done when**
 
-- [ ] One script produces the table and plots for any checkpoint.
-- [ ] Re-run on the current epoch-5 model as the reference result.
-- [ ] Re-run on the Change 1 model.
+- [x] One script produces the table and plots for any checkpoint (`results/evaluation/evaluate.py`).
+- [x] Epoch-5 E8 model included as a row (rank metrics only: it was trained on another label).
+- [x] Re-run on the Change 1 model (`results/evaluation/REPORT.md`).
 
 In Zhu et al., the hand-made rule (TNS) had lower error on one scene and slightly higher AUC on the other, so simple baselines can be hard to beat.
 
@@ -136,6 +136,19 @@ A geometry map computed from ZED depth, with no training, finds rocks on any sit
 - Cells with no depth (behind rocks, beyond range) get a cautious cost instead of "free".
 
 **Why.** The one thing our vibration label learned, stones, is shape, and shape is visible in depth. A Mars-rover study (Xie et al., 2025) found that its vibration-trained model mostly learned geometry too. A geometry layer does not memorize a site.
+
+**Next (decided 2026-12-14).** The label checks showed that a single rock is smeared over 0.6–0.8 m
+of path at 0.5–0.8 m/s, and that the model's validation error (0.017) already sits inside the label's
+noise floor (0.014, CI 0.009–0.022). More training on this label cannot draw rocks; depth can. So
+Change 2 comes before the training tweaks (checkpoint by vibration loss, 3–4 epochs, confidence ranges).
+
+1. Fix the camera height/tilt first: the ground appears 13–18 cm too high, which biases every height.
+2. Elevation map per 10 cm cell from the ZED depth of several frames (odometry-aligned), with a
+   per-cell point count, so "no data" is explicit.
+3. Per cell: step height, slope, roughness (Zhu et al. Sec. 2.3 eq. 2–4).
+4. Evaluate with `results/evaluation/evaluate.py` as a new "geometry" row (today's crude per-sample
+   step height reached stones-vs-ground AUC 0.62 and covered only 50% of path points).
+5. Worst-wins combination with the learned cost; cells without depth get a cautious cost.
 
 **Open questions**
 
@@ -157,6 +170,7 @@ Newest first.
 
 | Date | Step | What happened |
 | --- | --- | --- |
+| 2026-12-14 | 3, 2 | Step 3 done (`results/evaluation/REPORT.md`): model error 0.017 vs speed-only 0.029 and constant 0.107, but on ground no better than speed only, and weak ranking within a terrain (Spearman 0.16–0.30); stones-vs-ground AUC 0.91 = the label's own. Label checks (`results/label_checks/REPORT.md`): noise floor 0.014 (0.009–0.022); one rock smeared over 0.59 m at 0.5 m/s, 0.81 m at 0.8 m/s. Rule (blur > 0.5 m) → Change 2 next, training tweaks after. |
 | 2026-12-14 | 1 | Vibration-cost model trained (10 epochs, resumed after a power cut). Validation vibration loss flat at 0.016–0.019 from epoch 0 while training loss fell: mostly fitting the training drives. On a frame with rocks 2–4 m ahead the map rises with speed but does not single out the rocks. Epoch 3 published: huggingface.co/ucu-space-robotics/traversability-costmap-model. Report: `results/train_vib/REPORT.md`. |
 | 2026-12-14 | 1 | Clips for the vibration label no longer depend on RHE: cut only at odometry faults; slow stretches kept with masked labels (≤ 0.2 m/s), samples with no labelled point skipped (1%). Sample-start time 2,376 → 3,174 s (+34%) on 19 recordings; 20261119_142319 0 → 48 s of clips. Training resumes from the latest checkpoint after an interruption. `windows/` CSVs ignored, regeneration command in the label REPORT (~7 min). Step 3 gains a cost-vs-speed plot. Tested on one/two recordings; full conversion and training handed to Yagodanr. |
 | 2026-12-05 | 1 | Step 1b: one vibration-cost output conditioned on speed and turn rate. Label = log band power, 1 s window centred on the pose (centring changed AUCs by ≤ 0.001), constants fixed in `config/vibration_cost.yaml`. Tested on one recording: conversion works, pretrained weights load except the new head, loss falls 0.0225 → 0.0032 in 30 steps on 2 batches. Full conversion and training handed to Yagodanr. |
