@@ -1,0 +1,33 @@
+{
+ "recording": "wayfaster/dataset/rover_vib/train/2026-10-19_ucu-cinema__20261019_152249_v0p5__clip000",
+ "frames_used": 100,
+ "frames_tried": 100,
+ "median_inlier_share": 0.8782659871069289,
+ "floor_fit": {
+  "height_m": 0.48909186511391073,
+  "pitch_deg": 16.608249423443276,
+  "roll_deg": -0.19270511789994768
+ },
+ "floor_fit_p10_p90": {
+  "height_m": [
+   0.47314089525628816,
+   0.5191183302153731
+  ],
+  "pitch_deg": [
+   13.933744485592957,
+   20.62466451485517
+  ],
+  "roll_deg": [
+   -1.9745505500067202,
+   1.713082019181295
+  ]
+ },
+ "current_tf": {
+  "height_m": 0.54669768288,
+  "pitch_deg": 36.99999999985305,
+  "roll_deg": 9.586879446859763e-15
+ },
+ "floor_height_in_current_tf_m": 0.08825826217747235
+}
+
+No hand measurement given (--height-m, --pitch-deg): nothing written.

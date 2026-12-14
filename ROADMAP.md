@@ -142,7 +142,10 @@ of path at 0.5–0.8 m/s, and that the model's validation error (0.017) already 
 noise floor (0.014, CI 0.009–0.022). More training on this label cannot draw rocks; depth can. So
 Change 2 comes before the training tweaks (checkpoint by vibration loss, 3–4 epochs, confidence ranges).
 
-1. Fix the camera height/tilt first: the ground appears 13–18 cm too high, which biases every height.
+1. Fix the camera height/tilt first. *In progress:* `scripts/calibrate_camera.py` (floor-plane fit vs
+   hand measurement, 3 cm / 1°). The fit found cinema data tilted by **20°** (TF says 37° down, the
+   floor says 17°) and park by 3–4°; heights 5–9 cm off (`results/camera_calibration/REPORT.md`).
+   Waiting for the hand measurement, then a full re-conversion with `--cam2base-json` per session.
 2. Elevation map per 10 cm cell from the ZED depth of several frames (odometry-aligned), with a
    per-cell point count, so "no data" is explicit.
 3. Per cell: step height, slope, roughness (Zhu et al. Sec. 2.3 eq. 2–4).
@@ -154,11 +157,30 @@ Change 2 comes before the training tweaks (checkpoint by vibration loss, 3–4 e
 
 - Thresholds for "too steep" and "too high a step" for our rover's wheels and clearance.
 - Whether the GPU elevation mapping code runs on the original Jetson Nano, or needs a simpler re-implementation.
-- Camera height and tilt calibration: the ground currently appears 13–18 cm too high, which shifts every height.
+- Did the camera mount change between October (cinema, fit 16.8°) and November (park, fit 20.2°)?
+
+## Showcase — the same three validation frames after every change
+
+`results/showcase/showcase.py <step> [--weights W]` (from `wayfaster/`) renders fixed validation frames:
+rocks 2–4 m ahead (sample 1329), smooth cinema ground (119), leaves (2700).
+Per frame: camera image with the driven path, top-down costmap (at 0.5 m/s if speed-conditioned), and
+label vs costmap along the path. Validation bags double as the test set and share sites with training.
+
+| change | image | what it shows |
+|---|---|---|
+| before (old fine-tune, E8 epoch 5) | `results/showcase/0_before_old_finetune.png` | Different scale (1 − safe speed): almost all green, rocks invisible; path correlation 0.23 / 0.06 / −0.06 |
+| 1 — vibration cost | `results/showcase/1_vibration_cost.png` | Rubble yellow–orange but no single rocks; leaves match the label (mean error 0.06); on smooth ground cost rises toward the walls. The red path climbing the walls in the camera image is the 20° calibration error |
+| 2a — camera calibration | after re-conversion | path should stay on the floor in every camera image |
+| 2 — geometry layer | pending | single rocks as separate spots |
 
 ## Later — Changes 4 and 5
 
 Both aim at generalizing to new places and wait for the new recording campaign.
+
+**Label option: average across passes instead of in time.** The cinema drives pass the same places many
+times (3,780 repeat pairs within 0.15 m, `results/label_checks`). Averaging the vibration label over passes
+at the same map cell would cut its noise (pass-to-pass correlation only 0.62) without the 1 s time window that
+smears a rock over 0.6–0.8 m. Needs good odometry (ZED drifts) and works only where the rover repeated its path.
 
 **Change 4: frozen pretrained image features.** Replace the trained image encoder with features from a large pretrained network (DINOv2) kept frozen, and train only small heads. A frozen encoder describes texture in general terms ("rocky", "sandy") instead of memorizing one site's rubble piles. It is heavy for the original Jetson Nano: either upgrade to a Jetson Orin Nano or use a small distilled backbone. Sources: WVN, FLINT, Learning to Drive on Mars.
 
@@ -170,6 +192,7 @@ Newest first.
 
 | Date | Step | What happened |
 | --- | --- | --- |
+| 2026-12-14 | 2a, showcase | Showcase script and images for the old fine-tune and Change 1 (`results/showcase`). Camera calibration script with test; the floor fit shows the cinema data's point cloud tilted 20° and heights 5–9 cm off in every session (`results/camera_calibration/REPORT.md`); waiting for the hand measurement. Added the pass-averaged label as a later option. |
 | 2026-12-14 | 3, 2 | Step 3 done (`results/evaluation/REPORT.md`): model error 0.017 vs speed-only 0.029 and constant 0.107, but on ground no better than speed only, and weak ranking within a terrain (Spearman 0.16–0.30); stones-vs-ground AUC 0.91 = the label's own. Label checks (`results/label_checks/REPORT.md`): noise floor 0.014 (0.009–0.022); one rock smeared over 0.59 m at 0.5 m/s, 0.81 m at 0.8 m/s. Rule (blur > 0.5 m) → Change 2 next, training tweaks after. |
 | 2026-12-14 | 1 | Vibration-cost model trained (10 epochs, resumed after a power cut). Validation vibration loss flat at 0.016–0.019 from epoch 0 while training loss fell: mostly fitting the training drives. On a frame with rocks 2–4 m ahead the map rises with speed but does not single out the rocks. Epoch 3 published: huggingface.co/ucu-space-robotics/traversability-costmap-model. Report: `results/train_vib/REPORT.md`. |
 | 2026-12-14 | 1 | Clips for the vibration label no longer depend on RHE: cut only at odometry faults; slow stretches kept with masked labels (≤ 0.2 m/s), samples with no labelled point skipped (1%). Sample-start time 2,376 → 3,174 s (+34%) on 19 recordings; 20261119_142319 0 → 48 s of clips. Training resumes from the latest checkpoint after an interruption. `windows/` CSVs ignored, regeneration command in the label REPORT (~7 min). Step 3 gains a cost-vs-speed plot. Tested on one/two recordings; full conversion and training handed to Yagodanr. |
