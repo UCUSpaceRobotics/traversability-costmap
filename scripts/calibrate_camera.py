@@ -68,23 +68,26 @@ def cam2base_from_floor(n, h, old):
     return validate_transform(T)
 
 
-def fit_recording(rec, n_frames, rng, step=4, max_range=4.):
+def fit_frame(rec, r, rng, step=4, max_range=4.):
+    """Floor fit of one images.csv row: dict with the camera-frame normal n and height, or None."""
+    K, old = decode_matrix(r.intrinsics, (3, 3)), decode_matrix(r.cam2base, (4, 4))
+    d = cv2.imread(str(rec / r.depth), -1)[::step, ::step] * 1e-3
+    v, u = np.nonzero((d > .3) & (d < max_range))
+    z = d[v, u]
+    pts = (np.linalg.inv(K) @ np.stack((u * step * z, v * step * z, z))).T
+    if len(pts) < 500:
+        return None
+    fit = floor_plane(pts, old[2, :3], rng)
+    if fit is None or fit[2] < .3:
+        return None  # floor not the dominant surface in this frame
+    n, h, share = fit
+    return dict(t=r.timestamp, height_m=h, pitch_deg=angles(n)[0], roll_deg=angles(n)[1], inliers=share, n=n, old=old)
+
+
+def fit_recording(rec, n_frames, rng):
     imgs = pd.read_csv(rec / 'images.csv')
-    rows = []
-    for _, r in imgs.iloc[np.linspace(0, len(imgs) - 1, n_frames).astype(int)].iterrows():
-        K, old = decode_matrix(r.intrinsics, (3, 3)), decode_matrix(r.cam2base, (4, 4))
-        d = cv2.imread(str(rec / r.depth), -1)[::step, ::step] * 1e-3
-        v, u = np.nonzero((d > .3) & (d < max_range))
-        z = d[v, u]
-        pts = (np.linalg.inv(K) @ np.stack((u * step * z, v * step * z, z))).T
-        if len(pts) < 500:
-            continue
-        fit = floor_plane(pts, old[2, :3], rng)
-        if fit is None or fit[2] < .3:
-            continue  # floor not the dominant surface in this frame
-        n, h, share = fit
-        rows.append(dict(t=r.timestamp, height_m=h, pitch_deg=angles(n)[0], roll_deg=angles(n)[1], inliers=share, n=n))
-    return pd.DataFrame(rows), old
+    rows = [fit_frame(rec, r, rng) for _, r in imgs.iloc[np.linspace(0, len(imgs) - 1, n_frames).astype(int)].iterrows()]
+    return pd.DataFrame([r for r in rows if r]), decode_matrix(imgs.cam2base.iloc[-1], (4, 4))
 
 
 def main():

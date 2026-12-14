@@ -145,7 +145,10 @@ Change 2 comes before the training tweaks (checkpoint by vibration loss, 3–4 e
 1. Fix the camera height/tilt first. *In progress:* `scripts/calibrate_camera.py` (floor-plane fit vs
    hand measurement, 3 cm / 1°). The fit found cinema data tilted by **20°** (TF says 37° down, the
    floor says 17°) and park by 3–4°; heights 5–9 cm off (`results/camera_calibration/REPORT.md`).
-   Waiting for the hand measurement, then a full re-conversion with `--cam2base-json` per session.
+   Mount test (surfaces, swap, slope-vs-heading): no single calibration levels both sites (3.6° apart,
+   floor not raked), so the mount probably changed; per-session fits in `config/camera_calibration/`.
+   Next: full re-conversion to `rover_vib_cal` (one run per session), then retrain. The hand measurement
+   checks today's mount.
 2. Elevation map per 10 cm cell from the ZED depth of several frames (odometry-aligned), with a
    per-cell point count, so "no data" is explicit.
 3. Per cell: step height, slope, roughness (Zhu et al. Sec. 2.3 eq. 2–4).
@@ -157,7 +160,7 @@ Change 2 comes before the training tweaks (checkpoint by vibration loss, 3–4 e
 
 - Thresholds for "too steep" and "too high a step" for our rover's wheels and clearance.
 - Whether the GPU elevation mapping code runs on the original Jetson Nano, or needs a simpler re-implementation.
-- Did the camera mount change between October (cinema, fit 16.8°) and November (park, fit 20.2°)?
+- Mount: per-session fits differ by 3.6° in tilt (cinema 16.9°, park 20.5°); treated as a mount change.
 
 ## Showcase — the same three validation frames after every change
 
@@ -192,6 +195,7 @@ Newest first.
 
 | Date | Step | What happened |
 | --- | --- | --- |
+| 2026-12-14 | 2a | Mount test (`results/camera_calibration/surface_check.py`): hard-surface fits are cinema floor 0.496 m / 16.9° and park asphalt 0.475 m / 20.5°. The swap test leaves the other site sloping 3.6°, with no heading dependence (floor not raked), so the mount probably changed. Per-session calibration files written; 60-frame smoke conversion puts the floor at +1.3–1.7 cm (was +9.6–14.7). |
 | 2026-12-14 | 2a, showcase | Showcase script and images for the old fine-tune and Change 1 (`results/showcase`). Camera calibration script with test; the floor fit shows the cinema data's point cloud tilted 20° and heights 5–9 cm off in every session (`results/camera_calibration/REPORT.md`); waiting for the hand measurement. Added the pass-averaged label as a later option. |
 | 2026-12-14 | 3, 2 | Step 3 done (`results/evaluation/REPORT.md`): model error 0.017 vs speed-only 0.029 and constant 0.107, but on ground no better than speed only, and weak ranking within a terrain (Spearman 0.16–0.30); stones-vs-ground AUC 0.91 = the label's own. Label checks (`results/label_checks/REPORT.md`): noise floor 0.014 (0.009–0.022); one rock smeared over 0.59 m at 0.5 m/s, 0.81 m at 0.8 m/s. Rule (blur > 0.5 m) → Change 2 next, training tweaks after. |
 | 2026-12-14 | 1 | Vibration-cost model trained (10 epochs, resumed after a power cut). Validation vibration loss flat at 0.016–0.019 from epoch 0 while training loss fell: mostly fitting the training drives. On a frame with rocks 2–4 m ahead the map rises with speed but does not single out the rocks. Epoch 3 published: huggingface.co/ucu-space-robotics/traversability-costmap-model. Report: `results/train_vib/REPORT.md`. |
