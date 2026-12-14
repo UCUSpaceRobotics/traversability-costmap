@@ -91,7 +91,8 @@ python scripts/infer_wayfaster.py \
 config/          rover recording config
 data/            manifest, data docs, raw bag metadata (.mcap files are git-ignored)
 preprocessing/   MCAP -> WayFASTER converter, RHE label pipeline
-scripts/         data/weights download, bag recording, bag reports, inference
+ros2/            rover_traversability: ROS 2 package for the live map on the rover (see its README)
+scripts/         data/weights download, bag recording, bag reports, inference, deploy to the rover
 tests/           unit tests for preprocessing and RHE
 wayfaster/       vendored WayFASTER model, training code and configs
 ai-context/      notes for AI assistants working on the repo

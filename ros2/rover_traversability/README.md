@@ -1,0 +1,115 @@
+# rover_traversability
+
+Live traversability map from the ZED 2i, to watch while driving. It runs the fine-tuned WayFASTER model in the
+rover container and publishes a top-down cost map in front of the rover. It is not used by Nav2.
+
+- **Inputs** (under the `rover` namespace): `zed2i/rgb/image_rect_color`, `zed2i/depth/depth_registered`,
+  `zed2i/rgb/camera_info`, `odom` (EKF, `odom -> base_footprint`), `/tf` and `/tf_static`.
+- **Outputs**:
+  - `/rover/traversability/costmap` (`nav_msgs/OccupancyGrid`): in `base_footprint` at the newest image time;
+    0 = smooth, 100 = rough, -1 = not seen by the camera (outside its view or beyond 0.3–8 m; occlusion is not
+    considered; `mark_unobserved: false` turns this off). It covers x −2..8 m and y −5..5 m, 100×100 cells.
+  - `/rover/traversability/costmap_nu`: only for a (μ, ν) model, where `costmap` is 1 − μ (linear) and this is
+    1 − ν (angular). Not published for the vibration model.
+  - `/rover/traversability/image`: the camera next to the cost map(s), forward up and left on the left.
+    Green = smooth, red = rough, grey = not seen by the camera, white circle = rover.
+  - `/rover/traversability/image/compressed`: the same as JPEG, for the laptop over Wi-Fi.
+  - `/rover/traversability/status` (`std_msgs/String`): the speed used and the latency, or why there is no map.
+  - All five names are parameters (`costmap_topic`, `costmap_nu_topic`, `image_topic`, `compressed_image_topic`,
+    `status_topic`); relative names resolve under `/rover`.
+- **Model**: detected from the checkpoint. The vibration model (`cost_head`) gives one cost per cell at a speed
+  and turn rate. The older (μ, ν) model is shown as 1 − μ and 1 − ν.
+- **Speed for the vibration model**: the current |linear speed| from odometry, clamped to 0.3–1.0 m/s (the
+  recorded speeds). While stopped (below 0.2 m/s) it keeps the last driving speed; until the rover
+  has driven for the first time that is `min_speed`.
+  - Turn rate: 0 (driving straight) unless `turn_rate_source: odom`.
+- **Parameters**: [`config/traversability.yaml`](config/traversability.yaml); each line is commented.
+
+## Inputs as in training
+
+The node rebuilds the inputs the way training built them. It reuses the repository's own code where possible.
+
+| Step | Live | Training reference |
+|---|---|---|
+| RGB/depth pairing | identical header stamps (`sync_tolerance_ms: 0`) | `preprocess_wayfaster.py convert` default |
+| RGB | RGB order, `INTER_AREA` resize to 320×180, intrinsics scaled | `train/dataloader.py` |
+| Depth | metres to uint16 mm, then voxelized at full resolution with the original intrinsics | `base.save_depth_png`, `make_npz.voxelize_mm` (tested equal) |
+| Camera pose per frame | `/rover/odom` interpolated at image time, relative to the newest frame | `make_npz.get_extrinsics_original` (imported, not copied) |
+| Camera to base | TF `base_footprint <- optical frame` at image time, including the IMU tilt edge | `convert` with `--tf-policy prefer-static` |
+| Window | 6 consecutive frames; a gap > 0.5 s restarts it | `TIME_LENGTH`, `--max-frame-gap` |
+
+Every RGB-D pair enters the window. The model runs on the newest window whenever it is free, so slow inference
+skips windows, never frames. Poses and TF are interpolated, never extrapolated: the node waits until odometry
+and TF reach the newest image. The model code (`wayfaster/`) and the pose code (`preprocessing/src`) are imported
+from the deployed copy of this repository (`repo_root`). If you change them, deploy again.
+
+## Setup on the rover (once per container)
+
+1. **PyTorch.** Inside `rover_prod`, install NVIDIA's PyTorch wheel and a matching torchvision for JetPack 6.2
+   (L4T R36.4, Python 3.10), following NVIDIA's "Installing PyTorch for Jetson Platform". The default
+   `pip install torch` gives a CPU-only build on the Jetson.
+2. **Check setuptools.** Run `python3 -c "import setuptools; print(setuptools.__version__)"`. PyTorch depends on
+   setuptools, and pip may install a newer one into `/usr/local`. With Ubuntu's old `packaging` that breaks
+   **every** colcon build in the container, the rover's own workspace included
+   (`canonicalize_version() got an unexpected keyword argument`). If it is not 59.6.0, run
+   `pip3 uninstall -y setuptools`, which brings back Ubuntu's 59.6. PyTorch still works (tested).
+3. Both are lost when the container is re-created. To make them permanent, they would have to go into
+   indomitus-rover-core's Dockerfile (ask the rover team).
+
+## Deploy and run (from the laptop, repository root)
+
+```bash
+scripts/deploy_traversability.sh deploy --checkpoint path/to/model.ckpt   # copy code + weights, build
+scripts/deploy_traversability.sh check                                     # PyTorch/CUDA, checkpoint, topics
+scripts/deploy_traversability.sh run                                       # until Ctrl+C
+scripts/deploy_traversability.sh run checkpoint:=checkpoints/other.ckpt     # launch arguments are passed on
+```
+
+Before `run`, the rover needs `rover.launch.py` (odometry, TF) and the ZED in **record** mode, the mode the
+training data was recorded in: `ros2 launch rover_bringup cameras.launch.py zed2i_mode:=record`.
+The script uses the same connection options as `record_bag.sh` (`--eth`, `--no-wifi`, `--ip`, `--local`, ...).
+`deploy` copies into the container (`/opt/traversability`) and builds an overlay workspace there; nothing in
+indomitus-rover-core changes. Deploy again after the container is re-created.
+
+Inside the container directly:
+`source /opt/traversability/install/setup.bash && ros2 launch rover_traversability traversability.launch.py`
+
+## Watching
+
+The laptop must use the rover's `ROS_DOMAIN_ID` (90).
+
+- **Image**: `ros2 run rqt_image_view rqt_image_view /rover/traversability/image/compressed`. Use the compressed
+  topic over Wi-Fi; the raw one is about 1–1.5 MB per frame.
+- **RViz**: add a Map display on `/rover/traversability/costmap`, color scheme `costmap`, fixed frame `odom`.
+
+## Replaying a recorded bag
+
+A bag has only the compressed images (`.../image_rect_color/compressed`, `.../depth_registered/compressedDepth`),
+so the node reads those with `input_compressed: true` and takes its time from the bag. Launch with `replay:=true`
+(it sets both), then play the bag with its clock:
+
+```
+ros2 launch rover_traversability traversability.launch.py replay:=true device:=cpu
+ros2 bag play <bag directory> --clock
+```
+
+The bag must contain `/rover/odom`, `/tf`, `/tf_static`, the camera info and both image topics; the recorder stores
+them. On a CPU one map takes seconds, so the maps update less often than the bag's 7 frames per second; every frame
+still goes into the 6-frame window. Use `--rate 0.5` or lower if frames are dropped ("frame gap" warnings).
+
+## Tests
+
+ROS-free unit tests: live inputs equal the converter and training loader, the checkpoint loads, and the map
+layout matches training. They need numpy, scipy, OpenCV, PyTorch and pytest:
+
+```bash
+PYTHONPATH=ros2/rover_traversability python3 -m pytest ros2/rover_traversability/test
+```
+
+## Not done
+
+- **Not checked on the Jetson**: GPU speed and memory, and running next to the ZED SDK. Tested so far on a
+  laptop CPU in the rover's dev image with a fake camera, odometry and TF: about 1–3 s per map.
+- **No replay check yet**: comparing the live maps on a recorded bag with `scripts/infer_wayfaster.py` on the
+  same frames is the end-to-end proof that the inputs match.
+- No FP16/TensorRT. Not a Nav2 costmap layer.
