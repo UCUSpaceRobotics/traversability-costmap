@@ -23,6 +23,8 @@ The pipeline works end to end, but the model only learned "stones mean slow down
 
 Details: `results/label_experiments/REPORT.md`, `results/train_e8/REPORT.md` (branch `rhe-mu-only-labels`).
 
+**Next:** new recordings with obstacles taller than 8 cm, sand, and a new site to serve as the real test set.
+
 ## Plan at a glance
 
 Order: commit the current code, then Changes 1 and 3 together, then Change 2 once 1 and 3 are tested. Changes 4 and 5 come after a new recording campaign.
@@ -32,9 +34,9 @@ Status values: Not started · In progress · Testing · Done
 | Step | Change | What it does | Effort | Depends on | Status |
 | --- | --- | --- | --- | --- | --- |
 | 0 | Commit current code | Every existing change explained and committed, so we know what the code does | hours | — | Done |
-| 1 | Vibration cost conditioned on speed | Replace μ/ν with "how bumpy at speed v"; speed and turn rate become inputs | days | 0 | Testing |
+| 1 | Vibration cost conditioned on speed | Replace μ/ν with "how bumpy at speed v"; speed and turn rate become inputs | days | 0 | Done (at the label's noise ceiling) |
 | 3 | Evaluation against baselines | Constant guess, geometry-only and label reported next to the model, per terrain | days | 0 | Done |
-| 2 | Geometry layer + worst-wins combination | Step height, slope, roughness from ZED depth; final cost = the worse of learned and geometry | 1–3 weeks | 1, 3 | Testing (a–e done; rover-body filter missing) |
+| 2 | Geometry layer + worst-wins combination | Step height, slope, roughness from ZED depth; final cost = the worse of learned and geometry | 1–3 weeks | 1, 3 | Done (open: rover-body mask, side-tilt limit) |
 | 4 | Frozen pretrained image features | DINOv2-style encoder kept frozen to reduce site memorization | weeks | new data | Not started |
 | 5 | Uncertainty output | Unfamiliar terrain gets a cautious cost | weeks | 4 | Not started |
 
@@ -159,6 +161,13 @@ Change 2 comes before the training tweaks (checkpoint by vibration loss, 3–4 e
    step height reached stones-vs-ground AUC 0.62 and covered only 50% of path points).
 5. *Done 2026-12-15 (checks fixed before running, both pass; `results/geometry/REPORT.md`):* Worst-wins combination with the learned cost. As decided: geometry only within 3 m, step cost 8→20 cm, slope cost 20→40°; cells without depth keep the learned cost (not a cautious cost). Open: the rover's own wheel shows up as an obstacle 0.5 m front-left.
 
+**Open items**
+
+- Rover-body mask: the rover's own wheel shows up in depth as an obstacle ~0.5 m front-left. Drop depth points
+  inside the rover body (needs rover length, width and camera position) before the height map.
+- Side-tilt limit: the slope ramp (20° → 40°) has a margin for side tilt; the real limit is to be confirmed.
+- Cells without depth keep the learned cost (decided 2026-12-15), not a cautious cost.
+
 **Open questions**
 
 - Thresholds for "too steep" and "too high a step" for our rover's wheels and clearance.
@@ -199,6 +208,7 @@ Newest first.
 
 | Date | Step | What happened |
 | --- | --- | --- |
+| 2026-12-15 | 1, 2, 3 | Changes 1, 3 and 2 marked Done (Change 1 at the label's noise ceiling; Change 2 with open items rover-body mask and side-tilt limit). Next: recordings with obstacles > 8 cm, sand, and a new-site test set. |
 | 2026-12-15 | 2e | Worst-wins combination with the rover specs (step 8→20 cm, slope 20→40°, geometry within 3 m). Checks fixed before running: floor cells at cost 1 0.06% (limit 0.5%), AUC within 2 m 0.9744 = learned. Geometry changes the cost on < 2% of points. The rover's own wheel shows as a false obstacle; needs a footprint filter. |
 | 2026-12-15 | 2a–2d | Calibrated model (epoch 2) evaluated: error 0.0156 vs 0.0166 uncalibrated, AUC 0.915 vs 0.907, all within CIs. Geometry layer (height map with no-data state; step, slope, roughness; tests): stones-vs-ground AUC 0.71–0.73 (0.81–0.87 within 2 m), coverage 60%. Thresholds proposed from the driven path: step 0.19 m, slope 15° (noise floor; rover limits needed). Calibrated model on HF as `wayfaster_vib_cal_epoch2.pt`. Night run lost 6 h to a GPU reset at 02:54. |
 | 2026-12-15 | 2a | Re-converted to `rover_vib_cal` with the per-session calibration (same 62 train / 3 val clips). New config `finetune_rover_vib_cal.yaml`: 4 epochs; best checkpoint now chosen by `valid_trav_loss` for every config. Showcase takes `--cfg`, so each model sees the data it was trained on. |
