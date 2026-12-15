@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Save the live traversability picture (camera next to the cost map(s)) as a video file.
+"""Record the live traversability node: a video of its picture and the metrics of the run.
 
-Reads the JPEG topic the node publishes (default /rover/traversability/image/compressed) and writes an MP4 at a
-fixed frame rate in real time: a frame is held until the next map arrives, so a slow model shows as a frozen
-picture, not as a sped-up video. Frame times are the header stamps (the camera time of the newest frame of each
-window). Also writes <output>.status.txt: every status message of the node (speed, time per model, map age).
+Files, all next to --output (video.mp4):
+  video.mp4            the picture (camera next to the cost map(s)), 10 fps in real time: a frame is held until
+                       the next map arrives, so a slow model shows as a frozen picture. Frame times are header stamps.
+  video.mp4.summary.txt  the numbers to read first (also printed): speed, lateness, memory, warnings
+  video.mp4.metrics.csv  one row per map: time, inference ms, ms per model, map age, speed, GPU memory (PyTorch's peak)
+  video.mp4.resources.csv  once a second: CPU %, RAM, and the GPU (tegrastats on a Jetson, else nvidia-smi) if found
+  video.mp4.status.txt   every status message of the node (including the warnings)
+
+Times in the summary are wall-clock times of this computer: do not use them for a bag played slower or faster than
+real time (the video itself follows the stamps and is fine).
 
 Needs ROS 2 (rclpy), OpenCV and numpy. Normally started by `scripts/deploy_traversability.sh video`, which runs it
 in the rover container and copies the files to the laptop. Stops after --seconds, or on Ctrl+C.
@@ -12,15 +18,99 @@ in the rover container and copies the files to the laptop. Stops after --seconds
     python3 record_traversability_video.py --output run.mp4 --seconds 120
 """
 import argparse
+import re
+import shutil
+import subprocess
+import threading
 import time
+from collections import Counter
 
 import cv2
 import numpy as np
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import CompressedImage
+from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+from sensor_msgs.msg import CameraInfo, CompressedImage
 from std_msgs.msg import String
+
+RESOURCE_COLUMNS = ('t_s', 'cpu_pct', 'ram_used_mb', 'ram_total_mb', 'gpu_util_pct', 'gpu_mem_mb', 'gpu_temp_c',
+                    'power_mw')
+
+
+def read_cpu():
+    """(busy, total) jiffies of all CPUs from /proc/stat."""
+    with open('/proc/stat') as handle:
+        values = [int(v) for v in handle.readline().split()[1:]]
+    return sum(values) - values[3] - values[4], sum(values)   # not idle, not iowait
+
+
+def read_ram():
+    """(used, total) in MB from /proc/meminfo. On a Jetson the GPU shares this memory."""
+    info = {}
+    with open('/proc/meminfo') as handle:
+        for line in handle:
+            key, value = line.split(':')
+            info[key] = int(value.split()[0]) / 1024
+    return info['MemTotal'] - info['MemAvailable'], info['MemTotal']
+
+
+def parse_tegrastats(line):
+    """One tegrastats line -> {gpu_util_pct, gpu_temp_c, power_mw}; missing fields are left out."""
+    out = {}
+    for key, pattern in (('gpu_util_pct', r'GR3D_FREQ (\d+)%'), ('gpu_temp_c', r'(?:gpu|GPU)@([\d.]+)C'),
+                         ('power_mw', r'VDD_IN (\d+)mW')):
+        match = re.search(pattern, line)
+        if match:
+            out[key] = float(match.group(1))
+    return out
+
+
+class Resources(threading.Thread):
+    """Samples CPU, RAM and (if a tool is found) the GPU once a second."""
+
+    def __init__(self, path):
+        super().__init__(daemon=True)
+        self.path, self.rows, self.stop = path, [], threading.Event()
+        self.tegrastats = shutil.which('tegrastats')
+        self.nvidia_smi = shutil.which('nvidia-smi')
+        self.tool = 'tegrastats' if self.tegrastats else 'nvidia-smi' if self.nvidia_smi else None
+        self.latest = {}                 # the newest tegrastats values (a reader thread keeps them current)
+        self.process = None
+
+    def gpu_nvidia_smi(self):
+        try:
+            text = subprocess.run([self.nvidia_smi, '--query-gpu=utilization.gpu,memory.used,temperature.gpu,power.draw',
+                                   '--format=csv,noheader,nounits'], capture_output=True, text=True, timeout=5).stdout
+            util, mem, temp, power = [float(v) for v in text.strip().split('\n')[0].split(',')]
+            return {'gpu_util_pct': util, 'gpu_mem_mb': mem, 'gpu_temp_c': temp, 'power_mw': power * 1000}
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return {}
+
+    def read_tegrastats(self):
+        for line in self.process.stdout:
+            self.latest = parse_tegrastats(line)
+            if self.stop.is_set():
+                return
+
+    def run(self):
+        if self.tool == 'tegrastats':
+            self.process = subprocess.Popen([self.tegrastats, '--interval', '1000'], stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL, text=True)
+            threading.Thread(target=self.read_tegrastats, daemon=True).start()
+        start, (busy0, total0) = time.monotonic(), read_cpu()
+        while not self.stop.wait(1.0):
+            busy, total = read_cpu()
+            used, ram_total = read_ram()
+            gpu = self.latest if self.tool == 'tegrastats' else self.gpu_nvidia_smi() if self.tool else {}
+            self.rows.append({'t_s': time.monotonic() - start, 'cpu_pct': 100 * (busy - busy0) / max(total - total0, 1),
+                              'ram_used_mb': used, 'ram_total_mb': ram_total, **gpu})
+            busy0, total0 = busy, total
+        if self.process:
+            self.process.terminate()
+        with open(self.path, 'w') as handle:
+            handle.write(','.join(RESOURCE_COLUMNS) + '\n')
+            for row in self.rows:
+                handle.write(','.join('' if row.get(c) is None else f'{row[c]:.1f}' for c in RESOURCE_COLUMNS) + '\n')
 
 
 class Recorder(Node):
@@ -33,11 +123,23 @@ class Recorder(Node):
         self.written = 0                    # frames in the video
         self.frame = None
         self.received = 0
+        self.started = time.monotonic()
+        self.maps = []                      # one dict per "ok" status: the node's own numbers
+        self.warnings = Counter()
+        self.input_times = []               # wall time of every camera_info: the camera's frame rate
         self.status = open(args.output + '.status.txt', 'w')
         qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(CompressedImage, args.topic, self.on_image, qos)
         self.create_subscription(String, args.status_topic, self.on_status, qos)
-        self.get_logger().info(f'recording {args.topic} to {args.output} at {args.fps} fps')
+        # Light (no pixels): one message per camera frame, so it counts the frames without loading the Jetson.
+        self.create_subscription(CameraInfo, args.camera_info_topic, self.on_input, qos_profile_sensor_data)
+        self.resources = Resources(args.output + '.resources.csv')
+        self.resources.start()
+        self.get_logger().info(f'recording {args.topic} to {args.output} at {args.fps} fps; '
+                               f'resources: {self.resources.tool or "CPU and RAM only (no tegrastats or nvidia-smi)"}')
+
+    def on_input(self, _):
+        self.input_times.append(time.monotonic() - self.started)
 
     def on_image(self, msg):
         frame = cv2.imdecode(np.frombuffer(msg.data, np.uint8), cv2.IMREAD_COLOR)
@@ -65,15 +167,105 @@ class Recorder(Node):
         self.frame, self.received = frame, self.received + 1
 
     def on_status(self, msg):
-        seconds = (self.last_t - self.t0) / 1e9 if self.t0 is not None else 0.0
-        self.status.write(f'{seconds:8.2f} s  {msg.data}\n')
+        now = time.monotonic() - self.started
+        self.status.write(f'{now:8.2f} s  {msg.data}\n')
+        text = msg.data
+        if not text.startswith('ok:'):
+            self.warnings[re.sub(r'\d+(\.\d+)?', 'N', text)] += 1
+            return
+        number = lambda pattern: [float(v) for v in re.findall(pattern, text)]
+        speed = number(r'speed ([\d.]+) m/s')
+        mem = number(r'gpu mem (\d+) MB')
+        self.maps.append({'t_s': now, 'inference_ms': number(r'inference (\d+) ms')[0],
+                          'age_ms': number(r'map age (\d+) ms')[0], 'models_ms': number(r'model (\d+) ms'),
+                          'speed': speed[0] if speed else None, 'gpu_mem_mb': mem[0] if mem else None})
+
+    def summary(self):
+        lines = []
+        add = lines.append
+
+        def stats(values, unit):
+            v = np.asarray(values, float)
+            return f'median {np.median(v):.0f}, 95th percentile {np.percentile(v, 95):.0f}, max {v.max():.0f} {unit}'
+
+        duration = time.monotonic() - self.started
+        add(f'Recording: {duration:.0f} s, {len(self.maps)} maps, {self.written / self.args.fps:.1f} s of video')
+        if self.maps:
+            times = np.array([m['t_s'] for m in self.maps])
+            gaps = np.diff(times)
+            span = max(times[-1] - times[0], 1e-9)
+            add('')
+            add('SPEED (is it fast enough?)')
+            add(f'  maps per second: {(len(times) - 1) / span:.2f}')
+            if self.input_times:
+                inp = np.array(self.input_times)
+                inp_rate = (len(inp) - 1) / max(inp[-1] - inp[0], 1e-9)
+                add(f'  camera frames per second: {inp_rate:.2f}  ->  maps per frame {((len(times) - 1) / span) / inp_rate:.2f} '
+                    '(1.00 = no frame skipped)')
+            else:
+                add('  camera frames per second: no camera_info received, so the camera rate is unknown')
+            if len(gaps):
+                add(f'  time between maps: {stats(gaps * 1000, "ms")}')
+                add(f'  gaps over 0.5 s: {int((gaps > 0.5).sum())}')
+            add(f'  inference per map (all models together): {stats([m["inference_ms"] for m in self.maps], "ms")}')
+            per_model = [m['models_ms'] for m in self.maps if m['models_ms']]
+            for i in range(max((len(m) for m in per_model), default=0)):
+                add(f'    model {i + 1} alone: {stats([m[i] for m in per_model if len(m) > i], "ms")}')
+            add(f'  map age when published: {stats([m["age_ms"] for m in self.maps], "ms")}   '
+                '(grows steadily = the node is falling behind)')
+            speeds = [m['speed'] for m in self.maps if m['speed'] is not None]
+            if speeds:
+                add(f'  rover speed seen by the vibration model: {stats([s * 100 for s in speeds], "cm/s")}')
+        else:
+            add('No "ok" status received: no map was made (see the warnings below).')
+        add('')
+        add('MEMORY AND LOAD (does it fit?)')
+        mems = [m['gpu_mem_mb'] for m in self.maps if m['gpu_mem_mb'] is not None]
+        if mems:
+            add(f'  GPU memory held by PyTorch (peak, the models only): {max(mems):.0f} MB')
+        rows = self.resources.rows
+        if rows:
+            col = lambda key: [r[key] for r in rows if r.get(key) is not None]
+            add(f'  CPU load of the whole computer: mean {np.mean(col("cpu_pct")):.0f} %, peak {np.max(col("cpu_pct")):.0f} %')
+            add(f'  RAM used: peak {np.max(col("ram_used_mb")):.0f} of {rows[0]["ram_total_mb"]:.0f} MB '
+                '(on a Jetson the GPU uses this same memory)')
+            if self.resources.tool:
+                for key, label, unit in (('gpu_util_pct', 'GPU load', '%'), ('gpu_mem_mb', 'GPU memory in use (whole GPU)', 'MB'),
+                                         ('gpu_temp_c', 'GPU temperature', 'C'), ('power_mw', 'power', 'mW')):
+                    if col(key):
+                        add(f'  {label}: mean {np.mean(col(key)):.0f}, peak {np.max(col(key)):.0f} {unit}')
+                if not any(col(k) for k in ('gpu_util_pct', 'gpu_mem_mb', 'gpu_temp_c', 'power_mw')):
+                    add(f'  GPU: {self.resources.tool} gave no data (is the GPU driver loaded?)')
+            else:
+                add('  GPU: neither tegrastats nor nvidia-smi is in this container; run tegrastats on the Jetson in another '
+                    'terminal during the recording')
+        add('')
+        add('WARNINGS FROM THE NODE (numbers replaced by N)')
+        if self.warnings:
+            for text, count in self.warnings.most_common():
+                add(f'  {count} x {text}')
+        else:
+            add('  none')
+        return '\n'.join(lines) + '\n'
 
     def close(self):
         if self.writer is not None:
             self.writer.release()
         self.status.close()
-        self.get_logger().info(f'{self.received} maps in {self.written} frames '
-                               f'({self.written / self.args.fps:.1f} s) saved to {self.args.output}')
+        self.resources.stop.set()
+        self.resources.join(timeout=5)
+        with open(self.args.output + '.metrics.csv', 'w') as handle:
+            handle.write('t_s,inference_ms,models_ms,map_age_ms,speed_mps,gpu_mem_peak_mb\n')
+            for m in self.maps:
+                models = ' '.join(f'{v:.0f}' for v in m['models_ms'])
+                speed = '' if m['speed'] is None else f'{m["speed"]:.2f}'
+                mem = '' if m['gpu_mem_mb'] is None else f'{m["gpu_mem_mb"]:.0f}'
+                handle.write(f'{m["t_s"]:.2f},{m["inference_ms"]:.0f},{models},{m["age_ms"]:.0f},{speed},{mem}\n')
+        text = self.summary()
+        with open(self.args.output + '.summary.txt', 'w') as handle:
+            handle.write(text)
+        print('\n' + text)
+        self.get_logger().info(f'{self.received} pictures in {self.written} video frames saved to {self.args.output}')
 
 
 def main():
@@ -81,6 +273,8 @@ def main():
     parser.add_argument('--output', default='traversability.mp4', help='video file (default %(default)s)')
     parser.add_argument('--topic', default='/rover/traversability/image/compressed')
     parser.add_argument('--status-topic', default='/rover/traversability/status')
+    parser.add_argument('--camera-info-topic', default='/rover/zed2i/rgb/camera_info',
+                        help='counts the camera frames (the node reads the same topic)')
     parser.add_argument('--fps', type=float, default=10.0, help='frame rate of the video (default %(default)s)')
     parser.add_argument('--seconds', type=float, default=0.0, help='stop after this long (0 = until Ctrl+C)')
     args, ros_args = parser.parse_known_args()

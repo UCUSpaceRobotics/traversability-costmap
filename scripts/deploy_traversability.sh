@@ -50,8 +50,9 @@ Runs the live traversability map (ros2/rover_traversability) in the rover contai
 Commands:
   deploy        Copy the package, model code and (with --checkpoint) weights into the container, then build.
   check         Show PyTorch/CUDA, setuptools, the deployed checkpoint and whether the input topics exist.
-  video         Record the node's picture topic to a video on this computer (needs the node running).
-                Stops after --seconds or on Ctrl+C; also saves <file>.status.txt (speed, time per model).
+  video         Record the node's picture to a video on this computer, with the run's metrics (needs the node
+                running). Stops after --seconds or on Ctrl+C; also saves <file>.summary.txt (read it first),
+                .metrics.csv, .resources.csv and .status.txt.
   run           Start the node (ros2 launch rover_traversability traversability.launch.py) until Ctrl+C.
                 Launch arguments are passed on, e.g. checkpoint:=checkpoints/other.ckpt or device:=cpu
 
@@ -244,12 +245,14 @@ video() {
   step "Copying the video to ${out}"
   if host_run "docker exec $(printf '%q' "$CONTAINER_NAME") test -s ${tmp}.mp4" ; then
     host_run "docker exec $(printf '%q' "$CONTAINER_NAME") cat ${tmp}.mp4" > "$out"
-    host_run "docker exec $(printf '%q' "$CONTAINER_NAME") cat ${tmp}.mp4.status.txt" > "${out}.status.txt" || true
-    success "Saved ${out} ($(du -h "$out" | cut -f1)) and ${out}.status.txt"
+    for suffix in summary.txt metrics.csv resources.csv status.txt; do
+      host_run "docker exec $(printf '%q' "$CONTAINER_NAME") cat ${tmp}.mp4.${suffix}" > "${out}.${suffix}" || true
+    done
+    success "Saved ${out} ($(du -h "$out" | cut -f1)) and ${out}.{summary.txt,metrics.csv,resources.csv,status.txt}"
   else
     warning "No video was written (no frames received?): is the node running and the picture topic subscribed? Exit code ${status}."
   fi
-  host_run "docker exec $(printf '%q' "$CONTAINER_NAME") rm -f ${py} ${tmp}.mp4 ${tmp}.mp4.status.txt" || true
+  host_run "docker exec $(printf '%q' "$CONTAINER_NAME") sh -c $(printf '%q' "rm -f ${py} ${tmp}.mp4 ${tmp}.mp4.*")" || true
 }
 
 connect

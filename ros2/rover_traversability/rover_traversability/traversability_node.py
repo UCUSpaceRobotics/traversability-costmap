@@ -288,7 +288,10 @@ class TraversabilityNode(Node):
         what = [(f'speed {speed:.2f} m/s (odometry), turn rate {turn_rate:.2f} rad/s' if m.vibration else '(mu, nu) model')
                 + f', model {t:.0f} ms' for m, t in zip(self.models, times)]
         prefix = [f'{label}: ' for label in self.labels] if len(self.models) > 1 else ['']
-        self.report('ok: ' + '; '.join(p + w for p, w in zip(prefix, what)) + f'; inference {latency:.0f} ms, map age {age:.0f} ms')
+        gpu = (f', gpu mem {torch.cuda.max_memory_allocated() / 2**20:.0f} MB peak'   # PyTorch's own, not the whole GPU
+               if self.model.device.type == 'cuda' else '')
+        self.report('ok: ' + '; '.join(p + w for p, w in zip(prefix, what))
+                    + f'; inference {latency:.0f} ms, map age {age:.0f} ms{gpu}')
 
     def extrinsics(self, window, odom):
         """Per-frame extrinsics relative to the newest frame, exactly as the converter computes them."""
