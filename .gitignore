@@ -85,3 +85,8 @@ Desktop.ini
 # AI Context
 # =========================
 ai-context/
+
+# =========================
+# Local copy of the Hugging Face model repo (hf download; see README.md)
+# =========================
+/hf-model/
