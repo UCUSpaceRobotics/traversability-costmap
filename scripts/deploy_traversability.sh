@@ -52,9 +52,10 @@ Commands:
   check         Show PyTorch/CUDA, setuptools, the deployed checkpoint and whether the input topics exist.
   video         Record the node's picture to a video on this computer, with the run's metrics (needs the node
                 running). Stops after --seconds or on Ctrl+C; also saves <file>.summary.txt (read it first),
-                .metrics.csv, .resources.csv and .status.txt.
+                .metrics.csv, .resources.csv, .status.txt, .model.txt and, on the Jetson, .tegrastats.txt.
   run           Start the node (ros2 launch rover_traversability traversability.launch.py) until Ctrl+C.
-                Launch arguments are passed on, e.g. checkpoint:=checkpoints/other.ckpt, device:=cpu or precision:=fp16
+                Launch arguments are passed on, e.g. checkpoint:=checkpoints/other.ckpt, device:=cpu, precision:=fp16,
+                max_frame_gap:=1.0, pixel_step:=2, max_rate_hz:=N
 
 Options:
   --checkpoint FILE   deploy: copy this .ckpt to ${DEST}/checkpoints/model.ckpt (the default the node loads)
@@ -75,10 +76,12 @@ Options:
   -h, --help          Show this help
 
 Examples:
-  $0 deploy --checkpoint wayfaster/checkpoints/finetune_rover_vib/checkpoint_epoch=4-valid_loss=0.0123.ckpt
+  $0 deploy --checkpoint hf-model/wayfaster_vib_cal_epoch2.pt
   $0 check
   $0 run
+  $0 run precision:=fp16 max_frame_gap:=1.0 pixel_step:=2
   $0 run device:=cpu
+  $0 video --seconds 120
 EOF
 }
 

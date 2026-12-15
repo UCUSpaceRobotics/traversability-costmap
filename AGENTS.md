@@ -12,6 +12,7 @@ Status and open items: `ROADMAP.md`. Results: `docs/results.md`. History of earl
 - `config/camera_calibration/<session>.json`: per-session camera transform, made by `scripts/calibrate_camera.py`.
 - `wayfaster/wayfaster/`: forked WayFASTER model and training. Current run: `wayfaster/configs/finetune_rover_vib_cal.yaml`
   (conversion and training commands are in its header).
+- `ros2/rover_traversability/` (README there) and `scripts/deploy_traversability.sh`: live map node on the rover's Jetson, deploy/run/`video` (records picture + metrics to `recordings/`, git-ignored).
 - `scripts/geometry_layer.py`: height map, step/slope/roughness cost, worst-wins combination.
 - `scripts/evaluate.py`: model vs baselines (writes `results/<name>/`). `scripts/showcase.py`: per-frame figure.
 - `data/terrain_segments.csv` holds the hand annotations: never regenerate or edit it. `data/first_rgb_frame.csv`

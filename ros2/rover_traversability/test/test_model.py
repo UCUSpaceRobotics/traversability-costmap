@@ -25,9 +25,6 @@ def test_checkpoint_loads_and_predicts(tmp_path, vibration):
     add_repo_to_path(str(REPO))
     import yaml
     from wayfaster.models.traversability_net import TravNet
-    import inspect
-    if vibration and 'vibration_cost' not in inspect.signature(TravNet.__init__).parameters:
-        pytest.skip('this wayfaster/ has no vibration head')
     cfg = yaml.safe_load(CONFIG.read_text())['MODEL']
     from wayfaster.models import encoder_decoder
     import torchvision

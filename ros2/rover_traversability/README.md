@@ -35,8 +35,8 @@ The node rebuilds the inputs the way training built them. It reuses the reposito
 | RGB | RGB order, `INTER_AREA` resize to 320×180, intrinsics scaled | `train/dataloader.py` |
 | Depth | metres to uint16 mm, then voxelized at full resolution with the original intrinsics | `base.save_depth_png`, `make_npz.voxelize_mm` (tested equal) |
 | Camera pose per frame | `/rover/odom` interpolated at image time, relative to the newest frame | `make_npz.get_extrinsics_original` (imported, not copied) |
-| Camera to base | TF `base_footprint <- optical frame` at image time, including the IMU tilt edge | `convert` with `--tf-policy prefer-static` |
-| Window | 6 consecutive frames; a gap > 0.5 s restarts it | `TIME_LENGTH`, `--max-frame-gap` |
+| Camera to base | TF `base_footprint <- optical frame` at image time, including the IMU tilt edge | `convert` with `--tf-policy prefer-static`. **Not the same for the calibrated model**: it was trained with a fixed camera pose from `config/camera_calibration/<session>.json` (`--cam2base-json`), which the node does not read yet, so its maps can be shifted by the difference between that pose and the rover's TF |
+| Window | 6 consecutive frames; a gap > `max_frame_gap` (0.5 s as in training) restarts it. On the Jetson `max_frame_gap:=1.0` avoids restarts after late frames, at the price of a slightly different time spacing than in training | `TIME_LENGTH`, `ValidationLimits.max_frame_gap` |
 
 Every RGB-D pair enters the window. The model runs on the newest window whenever it is free, so slow inference
 skips windows, never frames. Poses and TF are interpolated, never extrapolated: the node waits until odometry
@@ -80,6 +80,7 @@ scripts/deploy_traversability.sh check                                     # PyT
 scripts/deploy_traversability.sh run                                       # until Ctrl+C
 scripts/deploy_traversability.sh run checkpoint:=checkpoints/other.ckpt     # launch arguments are passed on
 scripts/deploy_traversability.sh run precision:=fp16                         # mixed precision on the GPU: faster, same checkpoint
+scripts/deploy_traversability.sh run precision:=fp16 max_frame_gap:=1.0 pixel_step:=2   # fastest measured on the Jetson, see below
 ```
 
 Before `run`, the rover needs `rover.launch.py` (odometry, TF) and the ZED in **record** mode, the mode the
@@ -107,7 +108,7 @@ With the node running, from the repository root:
 scripts/deploy_traversability.sh video --seconds 120   # or without --seconds: until Ctrl+C; add --out-dir DIR / --out NAME.mp4
 ```
 
-It records `/rover/traversability/image/compressed` (camera plus the map of each model) in the rover container
+It records `/rover/traversability/image/compressed` (the camera next to the cost map) in the rover container
 (`scripts/record_traversability_video.py`) and copies the files to this computer, into its own folder `recordings/traversability_<date>/` (change with `--out-dir`), as `traversability_<date>.mp4` (10 fps, real time:
 the picture is held until the next map arrives) and next to it `.summary.txt`, `.metrics.csv`, `.resources.csv`, `.tegrastats.txt`, `.status.txt` (every status line) and
 `.model.txt` (which models ran: checkpoint files with size and hash, fp16/fp32, device, config, torch version). `--local` and `--container` work as for the other commands.
@@ -138,8 +139,12 @@ PYTHONPATH=ros2/rover_traversability python3 -m pytest ros2/rover_traversability
 
 ## Not done
 
-- **Not checked on the Jetson**: GPU speed and memory, and running next to the ZED SDK. Tested so far on a
-  laptop CPU in the rover's dev image with a fake camera, odometry and TF: about 1–3 s per map.
+- **Measured on the Jetson Orin Nano** (ZED running, rover nearly standing, vibration model, one 40–140 s
+  recording each; read `.summary.txt` of a `video` run): the model takes about 220 ms per map with fp16
+  (about 320 ms with fp32) and 0.8 GB of GPU memory. With `precision:=fp16 max_frame_gap:=1.0 pixel_step:=2` the node
+  made about 2.6 maps/s for a camera of 7 frames/s, each map about 0.6 s old (95th percentile 1.0 s). The default
+  settings (fp32, no pixel step) gave 1–2 maps/s with freezes of several seconds, mostly waiting for TF and
+  odometry while the CPU is busy. Not measured: driving faster than 0.5 m/s, how `pixel_step: 2` changes the maps.
 - **No replay check yet**: comparing the live maps on a recorded bag with `scripts/infer_wayfaster.py` on the
   same frames is the end-to-end proof that the inputs match.
-- No FP16/TensorRT. Not a Nav2 costmap layer.
+- No TensorRT. Not a Nav2 costmap layer.
