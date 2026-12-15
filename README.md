@@ -20,7 +20,7 @@ Self-supervised terrain traversability prediction and ROS 2 Nav2 costmap generat
 
 ## Problem and motivation
 
-Autonomous off-road navigation typically relies on geometric occupancy grids, which fail to capture the physical properties of the terrain—visually flat sand might cause severe wheel slip, while safe, tall grass is often falsely flagged as an impassable obstacle.This project asks a practical question: can we predict terrain traversability (how hard the chassis will shake at a given speed) directly from RGB-D images using self-supervised learning? Developed for the Indomitus rover to compete in the European Rover Challenge (ERC), the model learns from the rover's own IMU and odometry data, eliminating the need for manual labeling. The end goal is to generate a dynamic costmap that integrates seamlessly into the ROS 2 Nav2 stack, allowing the rover to proactively avoid treacherous terrain and minimizing the need for manual operator intervention.
+Autonomous off-road navigation typically relies on geometric occupancy grids, which fail to capture the physical properties of the terrain—visually flat sand might cause severe wheel slip, while safe, tall grass is often falsely flagged as an impassable obstacle. This project asks a practical question: can we predict terrain traversability (how hard the chassis will shake at a given speed) directly from RGB-D images using self-supervised learning? Developed for the Indomitus rover to compete in the European Rover Challenge (ERC), the model learns from the rover's own IMU and odometry data, eliminating the need for manual labeling. The end goal is to generate a dynamic costmap that integrates seamlessly into the ROS 2 Nav2 stack, allowing the rover to proactively avoid treacherous terrain and minimizing the need for manual operator intervention.
 
 
 
@@ -49,7 +49,7 @@ Pipeline:
 2. **Preprocess** the bags ([preprocessing/](preprocessing/)): synchronize images with odometry, resolve the TF chain, and export WayFASTER-style `rosbags.csv` / `images.csv` / `states.csv` plus per-clip `.npz` tensors.
 3. **Self-supervised labels** (`--vib-label`): the vibration cost, log band power of the IMU's vertical acceleration at the driven speed ([preprocessing/src/labels/vibration_cost.py](preprocessing/src/labels/vibration_cost.py)), on clips of clean odometry. No manual annotation. Earlier slip labels (RHE) were dropped; see [docs/history.md](docs/history.md).
 4. **Inference / fine-tuning**: run the pretrained WayFASTER checkpoint with [scripts/infer_wayfaster.py](scripts/infer_wayfaster.py); fine-tune with [wayfaster/configs/finetune_rover_vib_cal.yaml](wayfaster/configs/finetune_rover_vib_cal.yaml) (conversion and training commands in its header); compare with baselines with [scripts/evaluate.py](scripts/evaluate.py).
-5. **Costmap**: publish the predicted map as a ROS 2 Nav2 costmap layer (planned, not implemented yet).
+5. **Costmap**: the rover node [ros2/rover_traversability](ros2/rover_traversability/README.md) publishes the predicted map live as a ROS 2 topic; it is not integrated into Nav2 as a costmap layer yet.
 
 Details of the preprocessing CLI are in [preprocessing/PREPROCESS_WAYFASTER_README.md](preprocessing/PREPROCESS_WAYFASTER_README.md).
 
@@ -128,6 +128,7 @@ Per-bag quality reports: `python scripts/generate_bags_report.py` (output in the
 AI tools were used for the following tasks:
 
 - **Code generation:** AI-generated code was reviewed manually and tested before being merged.
+- **Automation of the routine tasks:** AI ran and helped write scripts for deploying to the rover, checking its setup, recording and summarizing performance runs, and for Git work (commits, merge conflicts, cleanup).
 - **Documentation:** AI helped draft and edit the README and other docs.
 - **Theory consultations:** AI was used to explain concepts and methods relevant to the project.
 
@@ -135,7 +136,7 @@ AI tools were used for the following tasks:
 
 | Member | Responsible for |
 | --- | --- |
-| Bohdan Zasymovych | Dataset gathering, ROS 2  |
+| Bohdan Zasymovych | Dataset gathering, ROS 2 traversability node and rover deployment |
 | Mykyta Yagoda | Dataset preprocessing |
 | Olena Yakovenko | Model training |
 
