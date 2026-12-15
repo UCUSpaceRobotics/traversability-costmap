@@ -85,3 +85,17 @@ Desktop.ini
 # AI Context
 # =========================
 ai-context/
+
+# =========================
+# Generated outputs (evaluate.py, showcase.py write to results/)
+# =========================
+wayfaster/checkpoints/
+results/
+
+# Third-party paper copy (link in README.md) and the Hugging Face dataset's own LFS rules
+wayfaster.pdf
+data/.gitattributes
+papers/
+
+# Session log
+notes/

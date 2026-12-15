@@ -1,0 +1,11 @@
+# Log band-power vibration cost (ROADMAP Change 1), read by preprocessing/src/labels/vibration_cost.py.
+# FIXED constants: reuse them for all future recordings. Never recompute silently; a change is a new
+# label version and needs a new conversion of every recording.
+# Source (git tag archive/experiments): results/label_experiments/vib_labels/results.json, train_band_power_quantiles (2026-12-05):
+# 17 training recordings (data/manifest.csv split = train), 49,516 one-second windows while moving > 0.2 m/s.
+# Band power = HDIF 1-30 Hz Welch power of vertical acceleration, (m/s²)².
+band_power_p01: 0.15190559045127183   # 1st percentile -> cost 0
+band_power_p99: 30.80675365657448     # 99th percentile -> cost 0.9, leaving room for rougher terrain later
+cost_at_p99: 0.9
+eps: 0.001                            # added before the log; 150x below the 1st percentile, only matters at zero vibration
+min_speed_mps: 0.2                    # label NaN (no loss) where the pose's /rover/odom speed is <= this (percentiles above: windows with ZED speed > 0.2)

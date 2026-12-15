@@ -1,6 +1,6 @@
 # Data
 
-ROS 2 bags (`.mcap`) recorded on the Indomitus rover while driving over different terrain. Each bag contains ZED 2i RGB-D camera streams together with the rover's IMU and odometry. These signals serve as self-supervised labels (slip and chassis vibration) for training the traversability model.
+ROS 2 bags (`.mcap`) recorded on the Indomitus rover while driving over different terrain. Each bag contains ZED 2i RGB-D camera streams together with the rover's IMU and odometry. These signals serve as the self-supervised label (chassis vibration cost) for training the traversability model.
 
 Recordings are grouped into **sessions**: one session is one recording day at one location, and it has a single camera configuration.
 
