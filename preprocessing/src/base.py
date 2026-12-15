@@ -1,4 +1,3 @@
-import csv
 from collections import deque
 from pathlib import Path
 import struct
@@ -117,40 +116,8 @@ def grab_metadata(reader: AnyReader, odom_topic: str) -> tuple[dict, list, np.nd
             metadata.intrinsics, metadata.camera_frame)
 
 # ==========================
-# CSV label reading and writing
+# CSV writing
 # ==========================
-def read_label_csv(file: Path) -> tuple[np.ndarray, np.ndarray]:
-    rows = []
-    with file.open(newline='') as handle:
-        reader = csv.DictReader(handle)
-        if not {'timestamp', 'mu', 'nu'}.issubset(set(reader.fieldnames or [])):
-            raise ValueError(f'{file} needs timestamp,mu,nu headers')
-        for row in reader:
-            values = [float(row[k]) for k in ('timestamp', 'mu', 'nu')]
-            if not np.isfinite(values).all() or not (0 <= values[1] <= 1 and 0 <= values[2] <= 1):
-                raise ValueError(f'Invalid [timestamp,mu,nu] label row in {file}: {row}')
-            rows.append(values)
-    values = np.asarray(rows, dtype=np.float64).reshape(-1, 3)
-    if len(values) < 2 or not np.all(np.diff(values[:, 0]) > 0):
-        raise ValueError('Need >=2 labels with strictly increasing timestamps')
-    return values[:, 0], values[:, 1:]
-
-
-def interpolated_labels(stamps: np.ndarray, label_file: Path, max_gap_s: float) -> np.ndarray:
-    t, y = read_label_csv(label_file)
-    near = np.searchsorted(t, stamps, side='left')
-    right = np.clip(near, 0, len(t) - 1)
-    left = np.clip(near - 1, 0, len(t) - 1)
-    nearest_distance = np.minimum(np.abs(t[right] - stamps), np.abs(t[left] - stamps))
-    labels = np.column_stack((np.interp(stamps, t, y[:, 0]), np.interp(stamps, t, y[:, 1])))
-    okay = (stamps >= t[0]) & (stamps <= t[-1]) & (nearest_distance <= max_gap_s)
-    if not okay.all():
-        count = int(np.count_nonzero(~okay))
-        raise ValueError(f'{label_file}: {count} odometry rows lack a nearby supervised label '
-                         f'(max gap {max_gap_s}s). Generate labels covering the full recording.')
-    return labels
-
-
 def matrix_csv(array: np.ndarray) -> str:
     return np.array2string(np.asarray(array), separator=' ', max_line_width=100000, precision=10)
 

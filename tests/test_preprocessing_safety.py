@@ -42,8 +42,7 @@ def options(**changes):
     values = dict(odom_topic=ODOM_TOPIC, odom_frame='odom', base_frame='base_footprint',
                   camera_frame=None, cam2base_json=None, tf_policy='prefer-dynamic',
                   max_tf_gap=.2, sync_tolerance_ms=0., max_sync_buffer=32,
-                  future_seconds=0., frame_step=1, max_frames=6, min_frames=6,
-                  max_label_gap=.11)
+                  future_seconds=0., frame_step=1, max_frames=6, min_frames=6)
     values.update(changes)
     return NS(**values)
 
@@ -273,39 +272,38 @@ class SafetyTests(unittest.TestCase):
 
     def test_labeled_to_unlabeled_rerun_cannot_reuse_stale_supervision(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp); dest = root/'record'; label = root/'labels.csv'
-            with label.open('w', newline='') as handle:
-                writer = csv.writer(handle); writer.writerow(['timestamp', 'mu', 'nu'])
-                writer.writerows([[format_timestamp(s[0]), .4, .7] for s in numeric_states()])
+            dest = Path(temp)/'record'
+            vib = (np.array([s[0] for s in numeric_states()], dtype=np.int64), np.full(31, .4))
             with patch('src.convert.AnyReader', side_effect=lambda _: Reader(recording_entries())):
-                convert_bag(Path('synthetic'), dest, options(), label)
+                convert_bag(Path('synthetic'), dest, options(), None, vib)
                 original = (dest/'states.csv').read_bytes()
                 with self.assertRaises(FileExistsError): convert_bag(Path('synthetic'), dest, options(), None)
                 self.assertEqual(original, (dest/'states.csv').read_bytes())
                 self.assertFalse((dest/'states_unlabeled.csv').exists())
 
-    def test_rhe_clip_has_history_and_full_thirty_second_future(self):
+    def test_vib_clip_has_history_and_full_thirty_second_future(self):
         start, end = EPOCH+5_000_000_000, EPOCH+40_000_000_000
         entries = [(CAMERA_TOPIC, NS(header=header(EPOCH), k=np.diag([10., 10., 1.]).ravel())),
                    (STATIC_TF_TOPIC, NS(transforms=[tf(EPOCH, 'base_footprint', 'optical')]))]
-        states = [(EPOCH+i*50_000_000, np.array([i*.01, 0., 0.]), np.array([1., 0., 0., 0.]),
-                   np.array([.2, .0])) for i in range(821)]
+        states = [(EPOCH+i*50_000_000, np.array([i*.015, 0., 0.]), np.array([1., 0., 0., 0.]),
+                   np.array([.3, .0])) for i in range(821)]
         for state in states:
             message = odom(state)
             if state[0] < start or state[0] > end:
-                message.twist.twist.linear.x = 1.425  # rejected region is never exported
+                message.twist.twist.linear.x = 1.425  # outside the clip; never exported
             entries.append((ODOM_TOPIC, message))
         for i in range(30):
             t = start+500_000_000+i*200_000_000
             entries.extend([(RGB_TOPIC, image(t)), (DEPTH_TOPIC, image(t, True))])
-        labels = [dict(timestamp_ns=s[0], valid=1, mu=.7, nu=.4) for s in states if start <= s[0] <= end]
+        segment = [dict(timestamp_ns=s[0]) for s in states if start <= s[0] <= end]
+        vib = (np.array([s[0] for s in states], dtype=np.int64), np.full(len(states), .5))
         with tempfile.TemporaryDirectory() as temp:
             dest = Path(temp)/'clip'
             with patch('src.convert.AnyReader', side_effect=lambda _: Reader(entries)):
                 info = convert_bag(Path('synthetic'), dest,
-                                   options(future_seconds=30., max_frames=0), None, labels)
+                                   options(future_seconds=30., max_frames=0), segment, vib)
             self.assertTrue(info['trainable'])
-            self.assertEqual(info['rhe_clip_interval_ns'], (start, end))
+            self.assertEqual(info['clip_interval_ns'], (start, end))
             with (dest/'images.csv').open() as f:
                 stamps = [parse_timestamp_ns(r['timestamp']) for r in csv.DictReader(f)]
             self.assertGreaterEqual(len(stamps), 6)
@@ -317,41 +315,38 @@ class SafetyTests(unittest.TestCase):
                 rows = list(csv.DictReader(f))
             self.assertEqual(parse_timestamp_ns(rows[0]['timestamp']), start)
             self.assertEqual(parse_timestamp_ns(rows[-1]['timestamp']), end)
-            self.assertTrue(all(r['action'] == '[0.2 0]' for r in rows))
-            self.assertTrue(all(r['traversability'] == '[0.7 0.4]' for r in rows))
-            short = [r for r in labels if r['timestamp_ns'] <= start+30_600_000_000]
+            self.assertTrue(all(r['action'] == '[0.3 0]' for r in rows))
+            self.assertTrue(all(r['traversability'] == '[0.5]' for r in rows))
+            short = [r for r in segment if r['timestamp_ns'] <= start+30_600_000_000]
             with patch('src.convert.AnyReader', side_effect=lambda _: Reader(entries)):
                 with self.assertRaisesRegex(ValueError, 'usable RGB-D frames'):
                     convert_bag(Path('synthetic'), Path(temp)/'short',
-                                options(future_seconds=30., max_frames=0), None, short)
+                                options(future_seconds=30., max_frames=0), short, vib)
             self.assertFalse((Path(temp)/'short').exists())
 
-    def test_rhe_cli_exports_original_dataset_layout(self):
-        from src.labels.rhe_pipeline import Command, Odom, rollout
-        steps = 800
-        poses = rollout(np.zeros(3), .7, .5, np.full(steps, .4*.05), np.full(steps, .2*.05))
-        source, commands, states = [], [], []
-        for i, (x, y, yaw) in enumerate(poses):
+    def test_vib_cli_exports_original_dataset_layout(self):
+        from src.clips import Odom
+        source, states = [], []
+        for i in range(800):
             stamp = EPOCH+i*50_000_000
-            p = np.array([x, y, 0.])
-            q = Rotation.from_euler('z', yaw).as_quat()[[3, 0, 1, 2]]
-            a = np.array([.28, .1])
+            p, q, a = np.array([i*.02, 0., 0.]), np.array([1., 0., 0., 0.]), np.array([.4, 0.])
             source.append(Odom(stamp, stamp+1_000_000, 'odom', 'base_footprint', p, q, a, False))
-            commands.append(Command(stamp, .4, .2, 'receive'))
             states.append((stamp, p, q, a))
         entries = [(CAMERA_TOPIC, NS(header=header(EPOCH), k=np.diag([10., 10., 1.]).ravel())),
                    (STATIC_TF_TOPIC, NS(transforms=[tf(EPOCH, 'base_footprint', 'optical')]))]
         entries.extend((ODOM_TOPIC, odom(s)) for s in states)
-        for i in range(180):
+        for i in range(120):
             stamp = EPOCH+4_000_000_000+i*200_000_000
             entries.extend([(RGB_TOPIC, image(stamp)), (DEPTH_TOPIC, image(stamp, True))])
+        vib = (np.array([s[0] for s in states], dtype=np.int64), np.full(len(states), .3))
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp)/'output'
             bag = Path(temp)/'session'/'bag'
             argv = ['preprocess_wayfaster.py', 'convert', '--input', str(bag), '--output', str(output),
-                    '--split', 'train', '--rhe', '--require-labels']
+                    '--split', 'train', '--vib-label', '--require-labels']
             with patch.object(sys, 'argv', argv), patch.object(CLI, 'resolve_bags', return_value=[bag]), \
-                    patch('src.labels.rhe_pipeline.read_bag', return_value=(source, commands, {})), \
+                    patch('src.clips.read_odom', return_value=source), \
+                    patch.object(CLI, 'vibration_labels', return_value=vib), \
                     patch('src.convert.AnyReader', side_effect=lambda _: Reader(entries)):
                 CLI.main()
             with (output/'train'/'rosbags.csv').open() as f:
@@ -360,18 +355,10 @@ class SafetyTests(unittest.TestCase):
             clip = output/'train'/clips[0]['bag']
             self.assertTrue((clip/'states.csv').exists())
             self.assertFalse((clip/'states_unlabeled.csv').exists())
-            summary = json.loads((output/'rhe'/'session__bag'/'summary.json').read_text())
-            self.assertEqual(summary['invalid_measurements'], 0)
-            self.assertEqual(summary['invalid_motion_intervals'], 0)
-            self.assertEqual(summary['accepted_windows'], 741)
+            summary = json.loads((output/'clips'/'session__bag'/'summary.json').read_text())
+            self.assertEqual(summary['anomaly_reasons'], {})
             self.assertEqual(summary['exported_clip_count'], 1)
-            self.assertAlmostEqual(summary['exported_duration_s'], 37.)
-            with (output/'rhe'/'session__bag'/'estimates.csv').open() as f:
-                results = list(csv.DictReader(f))
-            self.assertEqual(len(results), 801)
-            for result in results[60:]:
-                self.assertAlmostEqual(float(result['mu']), .7, places=4)
-                self.assertAlmostEqual(float(result['nu']), .5, places=4)
+            self.assertAlmostEqual(summary['exported_duration_s'], 39.95)
 
     def test_legacy_recording_rejected(self):
         with tempfile.TemporaryDirectory() as temp:

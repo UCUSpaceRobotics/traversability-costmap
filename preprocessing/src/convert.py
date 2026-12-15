@@ -8,8 +8,8 @@ import cv2
 import numpy as np
 from rosbags.highlevel import AnyReader
 
-from .base import (DEPTH_TOPIC, RGB_TOPIC, interpolated_labels, matrix_csv,
-                   normalize_frame, save_depth_png, vector_csv)
+from .base import DEPTH_TOPIC, RGB_TOPIC, matrix_csv, normalize_frame, save_depth_png, vector_csv
+from .labels.vibration_cost import CONSTANTS as VIB, at
 from .output import staged_recording
 from .recording import read_metadata
 from .synchronization import iter_rgbd_pairs
@@ -18,7 +18,7 @@ from .validation import ValidationLimits, format_timestamp, interpolate_state
 
 
 class InsufficientFramesError(ValueError):
-    """A valid labeled interval cannot provide the required image history."""
+    """A clean-odometry clip cannot provide the required image history."""
 
 
 def read_manifest(file: Path | None) -> dict:
@@ -29,17 +29,19 @@ def read_manifest(file: Path | None) -> dict:
         return {(r['session'], r['bag']): r['split'] for r in reader}
 
 
-def convert_bag(bag: Path, output: Path, args, label_file: Path | None, rhe_labels=None) -> dict:
+def convert_bag(bag: Path, output: Path, args, segment=None, vib=None) -> dict:
+    """segment: clean-odometry run (rows with timestamp_ns) limiting the exported states; vib: (t_ns, cost)
+    from vibration_labels(). Without vib the output is states_unlabeled.csv (inference only)."""
     limits = ValidationLimits.from_args(args)
     with staged_recording(output) as stage:
-        return _convert_bag(bag, stage, args, label_file, limits, rhe_labels)
+        return _convert_bag(bag, stage, args, limits, segment, vib)
 
 
-def _convert_bag(bag, output, args, label_file, limits, rhe_labels=None):
+def _convert_bag(bag, output, args, limits, segment=None, vib=None):
     rgb_dir, depth_dir = output / 'rgb', output / 'depth'
     rgb_dir.mkdir(); depth_dir.mkdir()
     with AnyReader([bag]) as reader:
-        state_range = None if rhe_labels is None else (rhe_labels[0]['timestamp_ns'], rhe_labels[-1]['timestamp_ns'])
+        state_range = None if segment is None else (segment[0]['timestamp_ns'], segment[-1]['timestamp_ns'])
         metadata = read_metadata(reader, args.odom_topic, args.base_frame, args.odom_frame, limits,
                                  state_range=state_range)
         states, K = metadata.states, metadata.intrinsics
@@ -110,23 +112,11 @@ def _convert_bag(bag, output, args, label_file, limits, rhe_labels=None):
         combined = {s[0]: s for s in states}
         combined.update(image_states)
         exported_states = sorted(combined.values(), key=lambda s: s[0])
-        stamps = np.array([s[0] for s in exported_states], dtype=np.float64) / 1e9
-        labels = interpolated_labels(stamps, label_file, args.max_label_gap) if label_file else None
-        if rhe_labels is not None:
-            # Only a single uninterrupted accepted run reaches this function.
-            # Relative integer times avoid epoch-float rounding during labeling.
-            label_ns = np.array([r['timestamp_ns'] for r in rhe_labels], dtype=np.int64)
-            if (not all(r['valid'] for r in rhe_labels) or np.any(np.diff(label_ns) <= 0) or
-                    np.any(np.diff(label_ns) > limits.max_odom_gap * 1e9)):
-                raise ValueError('RHE labels must be a continuous, valid, increasing run')
+        labels = None
+        if vib is not None:  # one channel, log band-power vibration cost (NaN = no loss)
             state_ns = np.array([s[0] for s in exported_states], dtype=np.int64)
-            if state_ns[0] < label_ns[0] or state_ns[-1] > label_ns[-1]:
-                raise ValueError('RHE labels do not cover the clip states')
-            values = np.array([[r['mu'], r['nu']] for r in rhe_labels])
-            if not np.isfinite(values).all() or np.any((values < 0) | (values > 1)):
-                raise ValueError('Invalid RHE coefficients')
-            labels = np.column_stack([np.interp(state_ns-label_ns[0], label_ns-label_ns[0], values[:, i])
-                                      for i in range(2)])
+            moving = np.abs([s[3][0] for s in exported_states]) > VIB['min_speed_mps']  # action[0] = measured v
+            labels = np.where(moving, at(state_ns, vib), np.nan)[:, None]
         with (output / ('states.csv' if labels is not None else 'states_unlabeled.csv')).open('w', newline='') as handle:
             writer = csv.writer(handle)
             writer.writerow(['timestamp', 'position', 'quaternion', 'action'] + (['traversability'] if labels is not None else []))
@@ -166,10 +156,10 @@ def _convert_bag(bag, output, args, label_file, limits, rhe_labels=None):
             'frame_step': args.frame_step, 'max_frames': args.max_frames,
             'future_seconds': args.future_seconds,
             'depth_png_units': 'uint16 millimetres, 0 = invalid',
-            'labels': str(label_file.resolve()) if label_file else None,
             'trainable': labels is not None,
-            'rhe_clip_interval_ns': state_range,
-            'rhe_method': 'odometry-based WayFASTER adaptation' if rhe_labels is not None else None,
+            'clip_interval_ns': state_range,
+            'clip_selection': 'clean-odometry run' if segment is not None else None,
+            'label_channels': ['vibration_cost (log band power, config/vibration_cost.yaml)'] if vib is not None else [],
         }
         (output / 'preprocessing.json').write_text(json.dumps(info, indent=2))
         return info

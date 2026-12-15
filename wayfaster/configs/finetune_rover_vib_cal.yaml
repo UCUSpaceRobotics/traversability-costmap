@@ -1,0 +1,43 @@
+# Fine-tune pretrained WayFASTER on rover data. Run from wayfaster/:
+#   python wayfaster/train.py --cfg_file configs/finetune_rover_vib_cal.yaml
+# MODEL/GRID_BOUNDS must stay identical to temporal_model.yaml, or the pretrained weights won't load.
+TAG: 'finetune_rover_vib_cal'   # checkpoints go to checkpoints/<TAG>/
+
+DATASET:
+    # Vibration-cost label (--vib-label), camera calibrated per session (config/camera_calibration). Produced by, per session s:
+    #   preprocess_wayfaster.py convert --input data/raw/$s --output wayfaster/dataset/rover_vib_cal --manifest data/manifest.csv --vib-label --cam2base-json config/camera_calibration/$s.json
+    TRAIN_DATA: ['dataset/rover_vib_cal/train']
+    VALID_DATA: ['dataset/rover_vib_cal/val']   # whole held-out recordings, never frames of a train recording
+
+OPTIMIZER:
+    LR: 0.00003          # 3x below pretraining LR to avoid wiping pretrained features on a small dataset
+    WEIGHT_DECAY: 0.0001
+
+TRAINING:
+    BATCHSIZE: 4
+    WORKERS: 4
+    EPOCHS: 4            # the earlier 10-epoch run was best at epoch 3 and overfit after (docs/results.md)
+    VERBOSE: False
+    GAMMA: 1.0
+    DEPTH_WEIGHT: 0.1
+    HORIZON: 150         # HORIZON * DT = 15 s = the converter's --future-seconds (default with --vib-label)
+    DT: 0.1
+
+MODEL:
+    LOAD_NETWORK: 'pretrained/wayfaster_weights_only.pt'
+    TIME_LENGTH: 6
+    DOWNSAMPLE: 8
+    LATENT_DIM: 64
+    INPUT_SIZE: [320, 180]
+    PREDICT_DEPTH: True
+    TRAIN_DEPTH: True
+    FUSE_PCLOUD: True
+    GRID_BOUNDS: {
+        'xbound': [-2.0, 8.0, 0.1],
+        'ybound': [-5.0, 5.0, 0.1],
+        'zbound': [-1.0, 2.0, 0.2],
+        'dbound': [ 0.3, 8.0, 0.2]}
+
+AUGMENTATIONS:
+    MAX_TRANSLATION: 0.0
+    MAX_ROTATION: 0.0

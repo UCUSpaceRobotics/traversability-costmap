@@ -21,7 +21,7 @@ viewer: false
 
 ROS 2 bags (`.mcap`) recorded on the Indomitus rover of [UCU Space Robotics](https://github.com/UCUSpaceRobotics) while driving over different terrain: flat ground with bumps, single stones and a stony area. The rides were driven at several speeds.
 
-The dataset is used to train a self-supervised traversability model. The camera images are the model input. The IMU and odometry provide the labels (slip and chassis vibration). Code for preprocessing training and evaluating model are in the [GitHub repo](https://github.com/UCUSpaceRobotics/traversability-costmap).
+The dataset is used to train a self-supervised traversability model. The camera images are the model input. The IMU and odometry provide the label (chassis vibration cost at the driven speed). Code for preprocessing training and evaluating model are in the [GitHub repo](https://github.com/UCUSpaceRobotics/traversability-costmap).
 
 ## Contents
 
