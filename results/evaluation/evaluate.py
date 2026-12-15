@@ -11,8 +11,8 @@ Defaults: the published epoch-3 model. Writes results/evaluation/<name>/:
   path_points.csv   (not in git) every labelled in-map path point with all scores
 
 Rows: model (at the speed actually driven) | speed only (training-set mean label per 0.05 m/s bin) |
-constant (most common training label, 0.01 bins) | geometry only (step height from the depth point
-cloud, no learning) | old fine-tune (E8 epoch 5, 1 - safe speed; trained on another label, so only
+constant (most common training label, 0.01 bins) | geometry only (step height, slope, roughness from a
+height map of the sample's depth frames, scripts/geometry_layer.py; no learning) | old fine-tune (E8 epoch 5, 1 - safe speed; trained on another label, so only
 rank metrics) | label itself (reference). Geometry and old fine-tune have other units: AUC and Spearman only.
 Validation bags double as the test set and share sites with training.
 """
@@ -22,18 +22,18 @@ import json
 import sys
 from pathlib import Path
 
-import cv2
 import numpy as np
 import pandas as pd
 import torch
 import torch.nn.functional as F
-from scipy.ndimage import maximum_filter, minimum_filter
 from scipy.stats import spearmanr
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, 'wayfaster')
 sys.path.insert(0, str(HERE.parent / 'train_vib'))
+sys.path.insert(0, str(HERE.parents[1] / 'scripts'))
 from compare_frame import load  # noqa: E402
+from geometry_layer import features, height_map, sample_points  # noqa: E402
 _spec = importlib.util.spec_from_file_location('e8_eval', HERE.parent / 'train_e8' / 'evaluate.py')  # same file name as this one
 _e8 = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_e8)
@@ -46,33 +46,8 @@ E8 = 'checkpoints/finetune_rover_e8/checkpoint_epoch=5-valid_loss=0.1020.ckpt'
 TERRAINS = ['ground', 'stones', 'leaves', 'grass', 'asphalt']
 SPEEDS = (0.3, 0.5, 0.8)
 BLOCK = 75  # samples per bootstrap block, ~10 s of frames (neighbouring samples share most of their path)
-PIX = 4  # depth pixel stride for the geometry score
-
-
-def geometry_map(ds, rb, j, bounds, shape):
-    """Step height (m) per 10 cm map cell: 90th minus 10th percentile of point heights in its 30 x 30 cm
-    neighbourhood, from the depth images of the sample's 6 frames in the current base frame. NaN = < 5 points."""
-    frames = range(j, j + ds.n_frames)
-    stamps = [rb['image_timestamp'][f] for f in frames]
-    ext = ds.get_extrinsics(rb, stamps, [rb['cam2base'][f].copy() for f in frames])
-    pts = []
-    for f, E in zip(frames, ext):
-        d = cv2.imread(rb['depth_image'][f], -1)[::PIX, ::PIX] * 1e-3
-        v, u = np.nonzero((d > 0) & (d < 8))
-        z = d[v, u]
-        cam = np.linalg.inv(rb['intrinsics'][f]) @ np.stack((u * PIX * z, v * PIX * z, z))
-        pts.append((E[:3, :3] @ cam).T + E[:3, 3])
-    p = np.concatenate(pts)
-    r = ((bounds['xbound'][1] - p[:, 0]) / bounds['xbound'][2]).astype(int)
-    c = ((bounds['ybound'][1] - p[:, 1]) / bounds['ybound'][2]).astype(int)
-    ok = (r >= 0) & (r < shape[0]) & (c >= 0) & (c < shape[1])
-    g = pd.DataFrame(dict(cell=r[ok] * shape[1] + c[ok], z=p[ok, 2])).groupby('cell').z
-    q = g.quantile([.1, .9]).unstack()
-    lo, hi, n = (np.full(shape[0] * shape[1], v) for v in (np.inf, -np.inf, 0))
-    lo[q.index], hi[q.index], n[q.index] = q[.1], q[.9], g.size()
-    lo, hi, n = lo.reshape(shape), hi.reshape(shape), n.reshape(shape)
-    step = maximum_filter(hi, 3) - minimum_filter(lo, 3)
-    return np.where((n >= 5) & np.isfinite(step), step, np.nan)
+GEO = ['geo_step', 'geo_slope', 'geo_rough']
+BANDS = ((0, 2), (2, 4), (4, 8))  # path-point distance from the rover, m
 
 
 def train_baselines(c):
@@ -168,10 +143,12 @@ def infer(a, c, out):
             for s in SPEEDS:
                 row[f'model_at_{s}'] = new.cost(f_pts, s, 0.)[0, 0, 0].cpu().numpy()
             row['old_finetune'] = 1 - F.grid_sample(old(img, pc, K, E, dt)[0][:, :1], g, align_corners=True)[0, 0, 0].cpu().numpy()
-            geo = geometry_map(val, rb, j, b, feat.shape[2:])
-            gt = torch.from_numpy(np.nan_to_num(geo, nan=-1.)).float()[None, None].cuda()
-            gv = F.grid_sample(gt, g, mode='nearest', align_corners=True)[0, 0, 0].cpu().numpy()
-            row['geometry'] = np.where(gv < 0, np.nan, gv)
+            row['dist'] = torch.hypot(states[0, k, 0], states[0, k, 1]).cpu().numpy()
+            h, _ = height_map(sample_points(val, rb, j), b, feat.shape[2:])
+            for name, gm in zip(GEO, features(h)):
+                gt = torch.from_numpy(np.nan_to_num(gm, nan=-1.)).float()[None, None].cuda()
+                gv = F.grid_sample(gt, g, mode='nearest', align_corners=True)[0, 0, 0].cpu().numpy()
+                row[name] = np.where(gv < 0, np.nan, gv)  # all features are >= 0, so -1 marks no data
             rows.append(pd.DataFrame(row))
             if i % 200 == 0:
                 print(f'{i}/{n}', flush=True)
@@ -189,9 +166,18 @@ def infer(a, c, out):
 
 
 def report(a, d, n, constant, out):
-    cols = ['model', 'speed_only', 'constant', 'geometry', 'old_finetune', 'label_itself']
+    # older path_points.csv files carry the crude 'geometry' column instead of GEO
+    cols = [k for k in ['model', 'speed_only', 'constant', 'geometry', *GEO, 'old_finetune', 'label_itself'] if k in d]
     mse_cols = ['model', 'speed_only', 'constant']
     res = dict(caveat=CAVEAT, weights=a.weights, cfg=getattr(a, 'cfg', None), n_samples=n, constant_value=constant, **metrics(d, cols, mse_cols))
+    if 'dist' in d:  # geometry thins out with range: AUC and coverage per distance band
+        res['by_distance'] = {}
+        for lo, hi in BANDS:
+            x = d[(d.dist >= lo) & (d.dist < hi)]
+            st, gr = x[x.terrain == 'stones'], x[x.terrain == 'ground']
+            res['by_distance'][f'{lo}-{hi} m'] = {
+                'n_points': len(x), 'coverage': {k: float(x[k].notna().mean()) for k in GEO},
+                'auc_stones_vs_ground': {k: auc(st[k].dropna().to_numpy(), gr[k].dropna().to_numpy()) for k in ['model', *GEO]}}
     # 95% CIs: resample ~10 s blocks of samples.
     blocks = d['sample'] // BLOCK
     groups = {k: x for k, x in d.groupby(blocks)}
@@ -206,7 +192,7 @@ def report(a, d, n, constant, out):
                                  for lo, hi in ((.2, .4), (.4, .6), (.6, .9))}}
                           for t, x in d.groupby('terrain')}
     (out / 'metrics.json').write_text(json.dumps(res, indent=2, default=float))
-    print(json.dumps({k: res[k] for k in ('all', 'auc_stones_vs_ground')}, indent=1, default=float))
+    print(json.dumps({k: res[k] for k in ('all', 'auc_stones_vs_ground', 'by_distance') if k in res}, indent=1, default=float))
 
     import matplotlib
     matplotlib.use('Agg')
