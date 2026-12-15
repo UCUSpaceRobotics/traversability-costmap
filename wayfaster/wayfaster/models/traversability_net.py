@@ -21,7 +21,7 @@ class TravNet(nn.Module):
     def __init__(
             self, grid_bounds, input_size, downsample=8,
             image_dim=64, temporal_length=3, predict_depth=True,
-            fuse_pcloud=True
+            fuse_pcloud=True, vibration_cost=False
         ):
         super(TravNet, self).__init__()
 
@@ -85,12 +85,47 @@ class TravNet(nn.Module):
         self.decoder = Decoder(in_channels=self.latent_dim)
         
         # Traversability map head
+        self.vibration_cost = vibration_cost
+        if not vibration_cost:  # original WayFASTER: (mu, nu) map; kept to run the pretrained / earlier checkpoints
+            self.travmap_head = nn.Sequential(
+                nn.Conv2d(self.latent_dim, self.latent_dim, kernel_size=3, padding=1, bias=False),
+                nn.BatchNorm2d(self.latent_dim),
+                nn.ReLU(inplace=True),
+                nn.Conv2d(self.latent_dim, 2, kernel_size=1, padding=0),
+                nn.Sigmoid())
+            return
+        # ROADMAP Change 1: one vibration cost per cell, conditioned on speed v and turn rate w.
+        # The 3x3 trunk keeps the pretrained travmap_head.0/.1 weights; only speed_mlp and cost_head are new.
         self.travmap_head = nn.Sequential(
             nn.Conv2d(self.latent_dim, self.latent_dim, kernel_size=3, padding=1, bias=False),
             nn.BatchNorm2d(self.latent_dim),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(self.latent_dim, 2, kernel_size=1, padding=0),
-            nn.Sigmoid())
+            nn.ReLU(inplace=True))
+        # Fourier features, HDIF Sec. III-C eq. (2) / Zhu Sec. 2.3 eq. (5): [cos 2πb_i v, sin 2πb_i v, cos 2πb_i w, sin 2πb_i w],
+        # one b_i ~ N(0, σ²) shared by v and w as in Zhu eq. (5). m = 16 is HDIF's reference row (App. table;
+        # m and σ changed little there; Zhu give none). σ = 1, the smallest HDIF tried: our speeds are only
+        # 0-1 m/s, recorded at a few fixed values, and σ = 10 would give ~10 oscillations across that
+        # range, letting the head memorise the per-speed recordings instead of a smooth speed effect.
+        self.register_buffer('fourier_b', torch.randn(16, generator=torch.Generator().manual_seed(0)))
+        # HDIF Sec. III-C: a 3-layer MLP encodes the speed features before they meet the terrain features.
+        self.speed_mlp = nn.Sequential(
+            nn.Conv2d(4 * 16, self.latent_dim, 1), nn.ReLU(inplace=True),
+            nn.Conv2d(self.latent_dim, self.latent_dim, 1), nn.ReLU(inplace=True),
+            nn.Conv2d(self.latent_dim, self.latent_dim, 1), nn.ReLU(inplace=True))
+        # HDIF Sec. III-C: concatenate, then a fully connected layer with sigmoid -> cost in [0, 1].
+        # 1x1 convs = the same per-cell MLP, so the head runs on path points (training) or the whole map (inference).
+        self.cost_head = nn.Sequential(
+            nn.Conv2d(2 * self.latent_dim, self.latent_dim, 1), nn.ReLU(inplace=True),
+            nn.Conv2d(self.latent_dim, 1, 1), nn.Sigmoid())
+
+    def cost(self, features, v, w):
+        """Vibration cost from BEV features (B, C, H, W) and speed v (m/s) / turn rate w (rad/s), each (B, H, W) or scalar.
+        |v| and |w|: Zhu Sec. 2.3 use the norm of the linear velocity; shaking does not depend on turn direction,
+        and the horizontal-flip augmentation negates w."""
+        v = torch.as_tensor(v, dtype=features.dtype, device=features.device).abs().expand(features.shape[0], *features.shape[2:])
+        w = torch.as_tensor(w, dtype=features.dtype, device=features.device).abs().expand_as(v)
+        arg = 2 * torch.pi * self.fourier_b.view(1, -1, 1, 1)
+        fourier = torch.cat([f(arg * x.unsqueeze(1)) for x in (v, w) for f in (torch.cos, torch.sin)], 1)
+        return self.cost_head(torch.cat([features, self.speed_mlp(fourier)], 1))
     
     def create_voxels(self):
         """
@@ -237,7 +272,7 @@ class TravNet(nn.Module):
         # BEV decoder
         bev_features = self.decoder(x)
         
-        # Calculate traversability map
+        # Calculate traversability map; with vibration_cost these are the features cost() reads at a chosen speed
         trav_map = self.travmap_head(bev_features)
 
         return trav_map, depth_logits, debug
