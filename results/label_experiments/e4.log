@@ -1,8 +1,0 @@
-20261119_135544_v0p8: 823 pairs, 679 straight moving, zed/pnp 0.897, pnp/wheel 0.952
-20261019_170619_v0p8: 1660 pairs, 328 straight moving, zed/pnp 0.904, pnp/wheel 0.938
-20261019_152249_v0p5: 2027 pairs, 766 straight moving, zed/pnp 0.923, pnp/wheel 0.963
-20261119_142319_v1p0: 1263 pairs, 962 straight moving, zed/pnp 0.851, pnp/wheel 0.948
-20261119_134414_v0p5: 2139 pairs, 1793 straight moving, zed/pnp 0.829, pnp/wheel 0.964
-20261115_140803_v0p8: 3031 pairs, 2407 straight moving, zed/pnp 0.931, pnp/wheel 0.959
-{"validation_pnp_over_wheel_cinema_ground": 0.9530520536066605, "validation_tolerance": 0.03, "artefact_test_inconclusive": true, "scale_veg_minus_flat": -0.013795041528110397, "scale_diff_ci": [-0.08663332697317468, 0.05670971437365561], "n_bags_flat": 4, "n_bags_veg": 2, "terrain_dependent_scale": false}
-python e4_scale.py --jobs 3  642.40s user 110.62s system 760% cpu 1:38.95 total

@@ -1,8 +1,0 @@
-
-[CONVERT] data/raw/2026-10-19_ucu-cinema/20261019_152249_v0p5 -> results/preprocessing_validation/convert_unlabeled/inference/2026-10-19_ucu-cinema__20261019_152249_v0p5
-[TF] policy=prefer-dynamic; ^base_footprint T_zed2i_left_camera_frame_optical: base_footprint->base_link=dynamic, base_link->suspension_base_axii_link=static, suspension_base_axii_link->main_body_link=static, main_body_link->zed2i_camera_link=static, zed2i_camera_link->zed2i_camera_center=static, zed2i_camera_center->zed2i_left_camera_frame=dynamic, zed2i_left_camera_frame->zed2i_left_camera_frame_optical=static
-[OK] 300 synchronized pairs; 5957 odom rows; training labels: NO
-
-Exported 1 recordings/clips from 1 bags. Errors: 0
-No supervised labels supplied: inference data is ready; training is NOT ready.
-Create one <bag_name>.csv per bag with timestamp,mu,nu in --labels-dir to enable training.
