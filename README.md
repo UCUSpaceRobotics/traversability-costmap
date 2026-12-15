@@ -20,7 +20,7 @@ Self-supervised terrain traversability prediction and ROS 2 Nav2 costmap generat
 
 ## Problem and motivation
 
-Autonomous off-road navigation typically relies on geometric occupancy grids, which fail to capture the physical properties of the terrain—visually flat sand might cause severe wheel slip, while safe, tall grass is often falsely flagged as an impassable obstacle.This project asks a practical question: can we predict terrain traversability (expected slip and chassis vibration) directly from RGB-D images using self-supervised learning? Developed for the Indomitus rover to compete in the European Rover Challenge (ERC), the model learns from the rover's own IMU and odometry data, eliminating the need for manual labeling. The end goal is to generate a dynamic 2-channel costmap that integrates seamlessly into the ROS 2 Nav2 stack, allowing the rover to proactively avoid treacherous terrain and minimizing the need for manual operator intervention.
+Autonomous off-road navigation typically relies on geometric occupancy grids, which fail to capture the physical properties of the terrain—visually flat sand might cause severe wheel slip, while safe, tall grass is often falsely flagged as an impassable obstacle.This project asks a practical question: can we predict terrain traversability (how hard the chassis will shake at a given speed) directly from RGB-D images using self-supervised learning? Developed for the Indomitus rover to compete in the European Rover Challenge (ERC), the model learns from the rover's own IMU and odometry data, eliminating the need for manual labeling. The end goal is to generate a dynamic costmap that integrates seamlessly into the ROS 2 Nav2 stack, allowing the rover to proactively avoid treacherous terrain and minimizing the need for manual operator intervention.
 
 
 
@@ -34,14 +34,14 @@ The dataset is a set of ROS 2 bags (`.mcap`) recorded by teleoperating the Indom
 - wheel joint states
 - velocity commands
 
-The camera images are the model input. The IMU and odometry provide the self-supervised labels (slip and vibration).
+The camera images are the model input. The IMU provides the self-supervised label (vibration cost); odometry gives the driven speed and the clean clips.
 
 The bags are hosted on Hugging Face at [ucu-space-robotics/traversability-costmap](https://huggingface.co/datasets/ucu-space-robotics/traversability-costmap). [data/manifest.csv](data/manifest.csv) lists each bag and its train/val split. See [data/README.md](data/README.md) for how to download the data, the directory layout, bag naming, and how to generate per-bag quality reports.
 
 
 ## Approach
 
-The model is [WayFASTER](https://github.com/matval/wayfaster) ([paper](https://arxiv.org/abs/2402.00683); a copy of the code lives in [wayfaster/](wayfaster/)), a temporal network that takes a short sequence of RGB-D frames and predicts a 2-channel traversability map on a 100×100 grid in front of the rover. Input per clip: 6 RGB images (180×320), a depth-derived voxel cloud, camera intrinsics and camera-to-base extrinsics.
+The model is [WayFASTER](https://github.com/matval/wayfaster) ([paper](https://arxiv.org/abs/2402.00683); a copy of the code lives in [wayfaster/](wayfaster/)), a temporal network that takes a short sequence of RGB-D frames and predicts a traversability map on a 100×100 grid in front of the rover. Our fine-tune replaces its two slip outputs (μ, ν) with one vibration cost for a speed and turn rate you choose. Input per clip: 6 RGB images (180×320), a depth-derived voxel cloud, camera intrinsics and camera-to-base extrinsics.
 
 Pipeline:
 
@@ -49,7 +49,7 @@ Pipeline:
 2. **Preprocess** the bags ([preprocessing/](preprocessing/)): synchronize images with odometry, resolve the TF chain, and export WayFASTER-style `rosbags.csv` / `images.csv` / `states.csv` plus per-clip `.npz` tensors.
 3. **Self-supervised labels** (`--vib-label`): the vibration cost, log band power of the IMU's vertical acceleration at the driven speed ([preprocessing/src/labels/vibration_cost.py](preprocessing/src/labels/vibration_cost.py)), on clips of clean odometry. No manual annotation. Earlier slip labels (RHE) were dropped; see [docs/history.md](docs/history.md).
 4. **Inference / fine-tuning**: run the pretrained WayFASTER checkpoint with [scripts/infer_wayfaster.py](scripts/infer_wayfaster.py); fine-tune with [wayfaster/configs/finetune_rover_vib_cal.yaml](wayfaster/configs/finetune_rover_vib_cal.yaml) (conversion and training commands in its header); compare with baselines with [scripts/evaluate.py](scripts/evaluate.py).
-5. **Costmap**: publish the predicted map as a 2-channel ROS 2 Nav2 costmap layer (planned, not implemented yet).
+5. **Costmap**: publish the predicted map as a ROS 2 Nav2 costmap layer (planned, not implemented yet).
 
 Details of the preprocessing CLI are in [preprocessing/PREPROCESS_WAYFASTER_README.md](preprocessing/PREPROCESS_WAYFASTER_README.md).
 
@@ -106,7 +106,7 @@ results/         generated outputs (git-ignored)
 - Dependencies are pinned in [requirements.txt](requirements.txt); the PyTorch build (CUDA or ROCm) is installed separately.
 - Data is versioned on Hugging Face, with the train/val split fixed in [data/manifest.csv](data/manifest.csv). Splits are per recording, never per clip.
 - The converter never overwrites outputs and fails instead of fabricating missing data, so use a new output directory per experiment.
-- Training seeds and final fine-tuning configs: _TBD_.
+- Fine-tuning config: [wayfaster/configs/finetune_rover_vib_cal.yaml](wayfaster/configs/finetune_rover_vib_cal.yaml); seed 42 (`SEED` in `wayfaster/wayfaster/train/train_configs.py`).
 
 
 ## Development
