@@ -5,7 +5,7 @@ Run from wayfaster/:  <venv>/bin/python ../results/showcase/showcase.py <step> [
 (--cfg = the model's training config, so it sees the validation data converted the way it was trained)
 Writes results/showcase/<step>.png. Per frame: camera image with the driven path | top-down costmap with the
 path coloured by the measured label | label and map value along the path | geometry layer: step height, slope,
-roughness (scripts/geometry_layer.py; grey = no depth).
+roughness (scripts/geometry_layer.py; grey = no depth) | combined cost (worse of learned and geometry, geometry within 3 m).
 Speed-conditioned models are shown at 0.5 m/s; older models as 1 - their first output channel (safe speed / μ).
 Validation bags double as the test set and share sites with training.
 """
@@ -22,7 +22,7 @@ sys.path.insert(0, 'wayfaster')
 sys.path.insert(0, str(HERE.parent / 'train_vib'))
 sys.path.insert(0, str(HERE.parents[1] / 'scripts'))
 from compare_frame import at_path, load  # noqa: E402
-from geometry_layer import features, height_map, sample_points  # noqa: E402
+from geometry_layer import cell_distance, combine, features, geometry_cost, height_map, sample_points  # noqa: E402
 from train.dataloader import Dataset  # noqa: E402
 from train.train_configs import get_cfg  # noqa: E402
 
@@ -50,7 +50,7 @@ def main():
     net = load(a.weights, vib, c.MODEL)
     b = c.MODEL.GRID_BOUNDS
     ext = (b['ybound'][1], b['ybound'][0], b['xbound'][0], b['xbound'][1])  # left = +y, up = +x (ahead)
-    fig, axes = plt.subplots(len(FRAMES), 6, figsize=(29, 5 * len(FRAMES)), gridspec_kw=dict(width_ratios=[1.6, 1, 1.1, 1, 1, 1]))
+    fig, axes = plt.subplots(len(FRAMES), 7, figsize=(33, 5 * len(FRAMES)), gridspec_kw=dict(width_ratios=[1.6, 1, 1.1, 1, 1, 1, 1]))
     for row, (title, raw) in zip(axes, FRAMES.items()):
         idx = int(np.searchsorted(ds.keep, raw))
         assert ds.keep[idx] == raw, f'sample {raw} has no labelled path point'
@@ -101,7 +101,8 @@ def main():
 
         # Geometry layer (no learning): height map of the sample's depth frames; grey = no data.
         h, _ = height_map(sample_points(ds, rb, raw - ds.bag_sizes[bi]), b, m.shape)
-        for ax, g, (name, lo, hi) in zip(row[3:], features(h), GEO):
+        geo = features(h)
+        for ax, g, (name, lo, hi) in zip(row[3:6], geo, GEO):
             ax.set_facecolor('#bbbbbb')
             gi = ax.imshow(g, extent=ext, vmin=lo, vmax=hi, cmap='magma_r', origin='upper')
             ax.plot(st[:, 1], st[:, 0], color='#257de0', lw=1.5)
@@ -109,6 +110,16 @@ def main():
             ax.set(xlim=(4, -4), ylim=(-1, 8), xlabel='left ← y (m) → right')
             ax.set_title(f'geometry: {name}; grey = no depth', fontsize=10)
             fig.colorbar(gi, ax=ax, fraction=.046, pad=.02)
+
+        # Step e: worst of learned cost and geometry cost (geometry only within 3 m).
+        comb = combine(m, geometry_cost(geo[0], geo[1]), cell_distance(b, m.shape))
+        ax = row[6]
+        ax.imshow(comb, extent=ext, vmin=0, vmax=1, cmap='RdYlGn_r', origin='upper')
+        ax.plot(st[:, 1], st[:, 0], color='k', lw=1.5, alpha=.6)
+        ax.add_patch(plt.Circle((0, 0), 3, fill=False, ls='--', color='k', lw=1))
+        ax.plot(0, 0, marker='^', color='k', ms=8)
+        ax.set(xlim=(4, -4), ylim=(-1, 8), xlabel='left ← y (m) → right')
+        ax.set_title('combined: max(learned, geometry); dashed = 3 m', fontsize=10)
     fig.colorbar(im, ax=axes[:, :3], orientation='horizontal', fraction=.02, pad=.04, label='cost: 0 = smooth (green), 1 = rough (red)')
     fig.suptitle(f'{a.step}   ({a.weights})\nPath dots = measured vibration label. '
                  'Validation bags double as the test set and share sites with training.', x=.01, ha='left', fontsize=11)

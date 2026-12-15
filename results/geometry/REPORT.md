@@ -57,3 +57,20 @@ Rover specs (from the rover team): climbs a 20 cm step and 50° uphill on firm g
 
 If check 1 fails: clean the height map first (more frames, or drop cells seen only from far away), then
 re-run both checks unchanged.
+
+### Result (`combined_check.py` → `combined_check.json`; showcase `results/showcase/2e_combined.png`)
+
+| check | result | limit | verdict |
+|---|---|---|---|
+| 1. floor: share of plain cinema-floor path points 0–3 m with geometry cost 1 | **0.06%** (77,264 points; 0.32% above cost 0.5) | < 0.5% | pass |
+| 2. stones-vs-ground AUC 0–2 m: combined vs learned | 0.97444 vs 0.97442 | combined ≥ learned | pass (equal) |
+
+So no height-map cleaning was needed for the floor. But geometry barely changes anything on the validation drives:
+within 0–3 m it raises the cost on 1.9% of stones points, 1.0% of leaves and 0.3% of ground. The stones driven
+here are mostly below the 8 cm start of the step ramp, which fits: the rover drove over them.
+
+**Found in the showcase, not covered by the checks:** in the smooth-ground and leaves frames, geometry blocks a
+small spot ~0.5 m front-left of the rover. That is where the rover's own wheel appears in the camera image, so
+the depth sees the rover body as an obstacle. Path points never fall there, so check 1 cannot see it. Fix:
+drop depth points inside the rover's footprint before the height map. That needs the rover's length and width
+and the camera's position on it.

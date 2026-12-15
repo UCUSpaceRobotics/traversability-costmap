@@ -34,7 +34,7 @@ Status values: Not started · In progress · Testing · Done
 | 0 | Commit current code | Every existing change explained and committed, so we know what the code does | hours | — | Done |
 | 1 | Vibration cost conditioned on speed | Replace μ/ν with "how bumpy at speed v"; speed and turn rate become inputs | days | 0 | Testing |
 | 3 | Evaluation against baselines | Constant guess, geometry-only and label reported next to the model, per terrain | days | 0 | Done |
-| 2 | Geometry layer + worst-wins combination | Step height, slope, roughness from ZED depth; final cost = the worse of learned and geometry | 1–3 weeks | 1, 3 | In progress (a–d done; e waits for rover specs) |
+| 2 | Geometry layer + worst-wins combination | Step height, slope, roughness from ZED depth; final cost = the worse of learned and geometry | 1–3 weeks | 1, 3 | Testing (a–e done; rover-body filter missing) |
 | 4 | Frozen pretrained image features | DINOv2-style encoder kept frozen to reduce site memorization | weeks | new data | Not started |
 | 5 | Uncertainty output | Unfamiliar terrain gets a cautious cost | weeks | 4 | Not started |
 
@@ -157,7 +157,7 @@ Change 2 comes before the training tweaks (checkpoint by vibration loss, 3–4 e
 4. *Done:* stones-vs-ground AUC step 0.71, roughness 0.73 (0.81 / 0.87 within 2 m); coverage 60%
    (27% beyond 4 m). Threshold proposal in `results/geometry/REPORT.md`. Evaluate with `results/evaluation/evaluate.py` as a new "geometry" row (today's crude per-sample
    step height reached stones-vs-ground AUC 0.62 and covered only 50% of path points).
-5. Worst-wins combination with the learned cost; cells without depth get a cautious cost.
+5. *Done 2026-12-15 (checks fixed before running, both pass; `results/geometry/REPORT.md`):* Worst-wins combination with the learned cost. As decided: geometry only within 3 m, step cost 8→20 cm, slope cost 20→40°; cells without depth keep the learned cost (not a cautious cost). Open: the rover's own wheel shows up as an obstacle 0.5 m front-left.
 
 **Open questions**
 
@@ -177,6 +177,7 @@ label vs costmap along the path. Validation bags double as the test set and shar
 | before (old fine-tune, E8 epoch 5) | `results/showcase/0_before_old_finetune.png` | Different scale (1 − safe speed): almost all green, rocks invisible; path correlation 0.23 / 0.06 / −0.06 |
 | 1 — vibration cost | `results/showcase/1_vibration_cost.png` | Rubble yellow–orange but no single rocks; leaves match the label (mean error 0.06); on smooth ground cost rises toward the walls. The red path climbing the walls in the camera image is the 20° calibration error |
 | 2a — camera calibration | `results/showcase/2a_camera_calibration.png` | Path now lies on the floor in every camera image (compare row 1). Mean abs. error along the path 0.13 / 0.11 / 0.04 (row 1: 0.15 / 0.19 / 0.06); rocks still not singled out |
+| 2e — combined | `results/showcase/2e_combined.png` | Combined map ≈ learned map: no false blocks on the floor, rocks here are below the 8 cm ramp start; one false spot from the rover's own wheel 0.5 m front-left |
 | 2 — geometry layer (b–d) | `results/showcase/2_geometry_layer.png` | Step / slope / roughness maps next to the costmap; rubble shows up within ~3 m, beyond that depth noise gives striped false steps; grey = no depth |
 
 ## Later — Changes 4 and 5
@@ -198,6 +199,7 @@ Newest first.
 
 | Date | Step | What happened |
 | --- | --- | --- |
+| 2026-12-15 | 2e | Worst-wins combination with the rover specs (step 8→20 cm, slope 20→40°, geometry within 3 m). Checks fixed before running: floor cells at cost 1 0.06% (limit 0.5%), AUC within 2 m 0.9744 = learned. Geometry changes the cost on < 2% of points. The rover's own wheel shows as a false obstacle; needs a footprint filter. |
 | 2026-12-15 | 2a–2d | Calibrated model (epoch 2) evaluated: error 0.0156 vs 0.0166 uncalibrated, AUC 0.915 vs 0.907, all within CIs. Geometry layer (height map with no-data state; step, slope, roughness; tests): stones-vs-ground AUC 0.71–0.73 (0.81–0.87 within 2 m), coverage 60%. Thresholds proposed from the driven path: step 0.19 m, slope 15° (noise floor; rover limits needed). Calibrated model on HF as `wayfaster_vib_cal_epoch2.pt`. Night run lost 6 h to a GPU reset at 02:54. |
 | 2026-12-15 | 2a | Re-converted to `rover_vib_cal` with the per-session calibration (same 62 train / 3 val clips). New config `finetune_rover_vib_cal.yaml`: 4 epochs; best checkpoint now chosen by `valid_trav_loss` for every config. Showcase takes `--cfg`, so each model sees the data it was trained on. |
 | 2026-12-14 | 2a | Mount test (`results/camera_calibration/surface_check.py`): hard-surface fits are cinema floor 0.496 m / 16.9° and park asphalt 0.475 m / 20.5°. The swap test leaves the other site sloping 3.6°, with no heading dependence (floor not raked), so the mount probably changed. Per-session calibration files written; 60-frame smoke conversion puts the floor at +1.3–1.7 cm (was +9.6–14.7). |

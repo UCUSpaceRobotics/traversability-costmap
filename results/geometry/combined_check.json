@@ -1,0 +1,23 @@
+{
+  "floor_check": {
+    "points": 77264,
+    "share_geo_cost_1": 0.0006212466349140609,
+    "limit": 0.005,
+    "pass": true,
+    "share_geo_cost_over_0.5": 0.003170946365707186
+  },
+  "auc_check_0_2m": {
+    "learned": 0.9744199611889636,
+    "combined": 0.9744397190421114,
+    "pass": true,
+    "stones_points": 25276,
+    "ground_points": 68276
+  },
+  "geometry_changes_cost": {
+    "grass": 0.0,
+    "ground": 0.003255479042219811,
+    "leaves": 0.009573581761720821,
+    "stones": 0.018524563407866818
+  },
+  "caveat": "Validation bags double as the test set and share sites with training."
+}

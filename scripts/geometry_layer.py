@@ -68,3 +68,29 @@ def features(h, res=0.1, plane_k=5, min_cells=6):
     resid = np.where(m, z - np.einsum('ija,rca->rcij', A, coef), 0.)
     rough = np.sqrt((resid ** 2).sum((2, 3)) / np.maximum(n, 1))
     return step, np.where(good, slope, np.nan), np.where(good, rough, np.nan)
+
+
+# Step e (ROADMAP Change 2): rover climbs a 20 cm step and 50 deg uphill on firm ground; slope ramp leaves
+# margin for loose sand and side tilt (side-tilt limit not confirmed yet).
+STEP_RAMP_M = (0.08, 0.20)
+SLOPE_RAMP_DEG = (20., 40.)
+GEO_RANGE_M = 3.  # beyond this the depth is too noisy; the learned cost covers far range
+
+
+def geometry_cost(step, slope):
+    """0..1 per cell, linear between the ramp ends; uses whichever of step/slope has data (NaN only if neither)."""
+    ramp = lambda x, lo, hi: np.clip((x - lo) / (hi - lo), 0, 1)  # noqa: E731
+    return np.fmax(ramp(step, *STEP_RAMP_M), ramp(slope, *SLOPE_RAMP_DEG))
+
+
+def cell_distance(bounds, shape):
+    """Distance (m) of each cell centre from the rover origin, same cell layout as height_map."""
+    x = bounds['xbound'][1] - (np.arange(shape[0]) + .5) * bounds['xbound'][2]
+    y = bounds['ybound'][1] - (np.arange(shape[1]) + .5) * bounds['ybound'][2]
+    return np.hypot(*np.meshgrid(x, y, indexing='ij'))
+
+
+def combine(learned, geo_cost, dist, max_range=GEO_RANGE_M):
+    """Worst wins: max(learned, geometry); cells beyond max_range or without geometry keep the learned cost."""
+    g = np.where(dist <= max_range, geo_cost, np.nan)
+    return np.where(np.isfinite(g), np.maximum(learned, g), learned)

@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from geometry_layer import features, height_map  # noqa: E402
+from geometry_layer import cell_distance, combine, features, geometry_cost, height_map  # noqa: E402
 
 B = {'xbound': [-2.0, 8.0, 0.1], 'ybound': [-5.0, 5.0, 0.1]}
 SHAPE = (100, 100)
@@ -74,6 +74,26 @@ class Features(unittest.TestCase):
         self.assertEqual(step[50, 50], 0.)
         self.assertTrue(np.isnan(slope[50, 50]) and np.isnan(rough[50, 50]))  # 2 cells < 6 for a plane
         self.assertTrue(np.isnan(step[10, 10]))
+
+
+class Combination(unittest.TestCase):
+    def test_ramps(self):
+        step = np.array([.05, .08, .14, .20, .30, 0., 0., np.nan, .25, np.nan])
+        slope = np.array([0., 0., 0., 0., 0., 30., 45., 30., np.nan, np.nan])
+        np.testing.assert_allclose(geometry_cost(step, slope), [0, 0, .5, 1, 1, .5, 1, .5, 1, np.nan])
+
+    def test_worst_wins_and_range(self):
+        d = cell_distance(B, SHAPE)
+        self.assertAlmostEqual(d[cell(1.05, .05)], np.hypot(1.05, .05))
+        learned = np.full(SHAPE, .3)
+        geo = np.full(SHAPE, .8)
+        geo[cell(1.05, .05)] = .1
+        geo[cell(2.05, .05)] = np.nan
+        out = combine(learned, geo, d)
+        self.assertEqual(out[cell(1.55, .05)], .8)  # geometry worse
+        self.assertEqual(out[cell(1.05, .05)], .3)  # learned worse
+        self.assertEqual(out[cell(2.05, .05)], .3)  # no data -> learned
+        self.assertEqual(out[cell(3.55, .05)], .3)  # beyond 3 m -> learned
 
 
 if __name__ == '__main__':
