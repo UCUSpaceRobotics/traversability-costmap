@@ -82,14 +82,15 @@ def main():
         log_model="all",
     )
 
-    # Two checkpoints per run (one folder per run, so runs never mix): the best epoch by valid_loss,
+    # Two checkpoints per run (one folder per run, so runs never mix): the best epoch by valid_trav_loss
+    # (the cost head's own error; valid_loss is dominated by the depth term and picked the wrong epoch),
     # and the latest epoch, overwritten every epoch. No save_last: Lightning only rewrites last.ckpt
     # when a new best is saved, so it silently froze at the best epoch. The latest one is a full checkpoint
     # (optimizer, epoch, callback state) so an interrupted run can resume from it.
     checkpoint_callback = ModelCheckpoint(
         dirpath             = f'checkpoints/{configs.TAG}',
-        filename            = 'checkpoint_{epoch}-{valid_loss:.4f}',
-        monitor             = "valid_loss",
+        filename            = 'checkpoint_{epoch}-{valid_trav_loss:.4f}',
+        monitor             = "valid_trav_loss",
         save_weights_only   = True,
         save_top_k          = 1)
     latest_callback = ModelCheckpoint(

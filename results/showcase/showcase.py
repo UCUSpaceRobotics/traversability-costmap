@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Fixed showcase frames from validation, rendered the same way after every change.
 
-Run from wayfaster/:  <venv>/bin/python ../results/showcase/showcase.py <step> [--weights W]
+Run from wayfaster/:  <venv>/bin/python ../results/showcase/showcase.py <step> [--weights W] [--cfg C]
+(--cfg = the model's training config, so it sees the validation data converted the way it was trained)
 Writes results/showcase/<step>.png. Per frame: camera image with the driven path | top-down costmap with the
 path coloured by the measured label | label and map value along the path.
 Speed-conditioned models are shown at 0.5 m/s; older models as 1 - their first output channel (safe speed / μ).
@@ -36,8 +37,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('step', help='output name, e.g. 1_vibration_cost')
     ap.add_argument('--weights', default='checkpoints/finetune_rover_vib/wayfaster_vib_epoch3.pt')
+    ap.add_argument('--cfg', default='configs/finetune_rover_vib.yaml')
     a = ap.parse_args()
-    c = get_cfg('configs/finetune_rover_vib.yaml')
+    c = get_cfg(a.cfg)
     ds = Dataset(c, c.DATASET.VALID_DATA)
     sd = torch.load(a.weights, map_location='cpu', weights_only=a.weights.endswith('.pt'))['state_dict']
     vib = any('cost_head' in k for k in sd)
