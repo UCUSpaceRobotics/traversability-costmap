@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Fixed showcase frames from validation, rendered the same way after every change.
 
-Run from wayfaster/:  <venv>/bin/python ../results/showcase/showcase.py <step> [--weights W] [--cfg C]
+Run from wayfaster/:  <venv>/bin/python ../scripts/showcase.py <step> [--weights W] [--cfg C]
 (--cfg = the model's training config, so it sees the validation data converted the way it was trained)
-Writes results/showcase/<step>.png. Per frame: camera image with the driven path | top-down costmap with the
+Writes results/<step>.png (git-ignored). Per frame: camera image with the driven path | top-down costmap with the
 path coloured by the measured label | label and map value along the path | geometry layer: step height, slope,
 roughness (scripts/geometry_layer.py; grey = no depth) | combined cost (worse of learned and geometry, geometry within 3 m).
 Speed-conditioned models are shown at 0.5 m/s; older models as 1 - their first output channel (safe speed / μ).
@@ -19,14 +19,12 @@ import torch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, 'wayfaster')
-sys.path.insert(0, str(HERE.parent / 'train_vib'))
-sys.path.insert(0, str(HERE.parents[1] / 'scripts'))
-from compare_frame import at_path, load  # noqa: E402
+from evaluate import at_path, load  # noqa: E402
 from geometry_layer import cell_distance, combine, features, geometry_cost, height_map, sample_points  # noqa: E402
 from train.dataloader import Dataset  # noqa: E402
 from train.train_configs import get_cfg  # noqa: E402
 
-# Raw sample indices into rover_vib/val (Dataset.bag_sizes order), picked by eye from results/evaluation.
+# Raw sample indices into the validation set (Dataset.bag_sizes order; same clips in rover_vib and rover_vib_cal).
 FRAMES = {'rocks 2-4 m ahead (cinema)': 1329,
           'smooth ground (cinema)': 119,
           'leaves (park)': 2700}
@@ -39,9 +37,9 @@ def main():
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     ap = argparse.ArgumentParser()
-    ap.add_argument('step', help='output name, e.g. 1_vibration_cost')
-    ap.add_argument('--weights', default='checkpoints/finetune_rover_vib/wayfaster_vib_epoch3.pt')
-    ap.add_argument('--cfg', default='configs/finetune_rover_vib.yaml')
+    ap.add_argument('step', help='output name, e.g. showcase')
+    ap.add_argument('--weights', default='checkpoints/finetune_rover_vib_cal/checkpoint_epoch=2-valid_trav_loss=0.0151.ckpt')
+    ap.add_argument('--cfg', default='configs/finetune_rover_vib_cal.yaml')
     a = ap.parse_args()
     c = get_cfg(a.cfg)
     ds = Dataset(c, c.DATASET.VALID_DATA)
@@ -123,7 +121,8 @@ def main():
     fig.colorbar(im, ax=axes[:, :3], orientation='horizontal', fraction=.02, pad=.04, label='cost: 0 = smooth (green), 1 = rough (red)')
     fig.suptitle(f'{a.step}   ({a.weights})\nPath dots = measured vibration label. '
                  'Validation bags double as the test set and share sites with training.', x=.01, ha='left', fontsize=11)
-    fig.savefig(HERE / f'{a.step}.png', dpi=80, bbox_inches='tight')
+    (HERE.parent / 'results').mkdir(exist_ok=True)
+    fig.savefig(HERE.parent / 'results' / f'{a.step}.png', dpi=80, bbox_inches='tight')
 
 
 if __name__ == '__main__':

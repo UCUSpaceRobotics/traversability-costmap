@@ -1,5 +1,0 @@
-cache/
-# over 1 MB: regenerate with make_all.sh
-figures/fig02_terrains.*
-figures/fig11_calibration.*
-!figures/*.csv

@@ -87,23 +87,10 @@ Desktop.ini
 ai-context/
 
 # =========================
-# Generated outputs (regenerable, too large for git)
+# Generated outputs (evaluate.py, showcase.py write to results/)
 # =========================
 wayfaster/checkpoints/
-results/preprocessing_validation/convert_unlabeled*/
-results/preprocessing_validation/convert_v2/
-results/train_e8/eval_*/path_points.csv
-results/evaluation/*/path_points.csv
-results/preprocessing_validation/convert/rhe/*/*.csv
-results/preprocessing_validation/out/odometry/*/rhe_*.csv
-results/preprocessing_validation/out/geometry_*.png
-results/label_experiments/contact_sheets/
-results/label_experiments/plots/speed.csv
-results/label_experiments/plots/trajectory_*.csv
-results/label_experiments/video_*.mp4
-results/label_experiments/vib_labels/distributions.csv
-results/label_experiments/windows/
-results/train_e8/train.log
+results/
 
 # Third-party paper copy (link in README.md) and the Hugging Face dataset's own LFS rules
 wayfaster.pdf

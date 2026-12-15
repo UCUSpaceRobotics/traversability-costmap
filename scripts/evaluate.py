@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""ROADMAP step 3: the vibration-cost model next to simple baselines, per terrain, on the validation set.
+"""The vibration-cost model next to simple baselines, per terrain, on the validation set.
 
 Run from wayfaster/ (config paths are relative to it):
-  <venv>/bin/python ../results/evaluation/evaluate.py [--weights W] [--cfg C] [--name N] [--max-samples K] [--reuse-points]
+  <venv>/bin/python ../scripts/evaluate.py [--weights W] [--cfg C] [--name N] [--max-samples K] [--reuse-points]
 (~30 min on the GPU; --reuse-points recomputes the metrics from an existing path_points.csv in ~1 min)
-Defaults: the published epoch-3 model. Writes results/evaluation/<name>/:
+Defaults: the calibrated model, epoch 2. Writes results/<name>/ (git-ignored):
   metrics.json      per terrain and overall: error vs label (mean squared), stones-vs-ground AUC,
                     Spearman with the label, 95% CIs from resampling ~10 s blocks of samples
   speed_check.png   predicted cost at 0.3 / 0.5 / 0.8 m/s per terrain, next to the label by speed
@@ -12,12 +12,12 @@ Defaults: the published epoch-3 model. Writes results/evaluation/<name>/:
 
 Rows: model (at the speed actually driven) | speed only (training-set mean label per 0.05 m/s bin) |
 constant (most common training label, 0.01 bins) | geometry only (step height, slope, roughness from a
-height map of the sample's depth frames, scripts/geometry_layer.py; no learning) | old fine-tune (E8 epoch 5, 1 - safe speed; trained on another label, so only
-rank metrics) | label itself (reference). Geometry and old fine-tune have other units: AUC and Spearman only.
+height map of the sample's depth frames, scripts/geometry_layer.py; no learning) | label itself (reference).
+Geometry has other units: AUC and Spearman only. Terrain per path point: data/terrain_segments.csv (hand
+annotations, seconds since the bag's first RGB frame, which is in data/first_rgb_frame.csv).
 Validation bags double as the test set and share sites with training.
 """
 import argparse
-import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -29,25 +29,60 @@ import torch.nn.functional as F
 from scipy.stats import spearmanr
 
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
 sys.path.insert(0, 'wayfaster')
-sys.path.insert(0, str(HERE.parent / 'train_vib'))
-sys.path.insert(0, str(HERE.parents[1] / 'scripts'))
-from compare_frame import load  # noqa: E402
 from geometry_layer import features, height_map, sample_points  # noqa: E402
-_spec = importlib.util.spec_from_file_location('e8_eval', HERE.parent / 'train_e8' / 'evaluate.py')  # same file name as this one
-_e8 = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_e8)
-auc, terrain_lookup = _e8.auc, _e8.terrain_lookup
+from models.traversability_net import TravNet  # noqa: E402
 from train.dataloader import Dataset  # noqa: E402
 from train.train_configs import get_cfg  # noqa: E402
 
 CAVEAT = 'Validation bags double as the test set and share sites with training.'
-E8 = 'checkpoints/finetune_rover_e8/checkpoint_epoch=5-valid_loss=0.1020.ckpt'
 TERRAINS = ['ground', 'stones', 'leaves', 'grass', 'asphalt']
 SPEEDS = (0.3, 0.5, 0.8)
 BLOCK = 75  # samples per bootstrap block, ~10 s of frames (neighbouring samples share most of their path)
 GEO = ['geo_step', 'geo_slope', 'geo_rough']
 BANDS = ((0, 2), (2, 4), (4, 8))  # path-point distance from the rover, m
+
+
+def load(path, vibration_cost, m):
+    # Own Lightning checkpoints carry the EasyDict config, which weights_only=True refuses; only load files you made.
+    sd = torch.load(path, map_location='cpu', weights_only=path.endswith('.pt'))['state_dict']
+    net = TravNet(m.GRID_BOUNDS, m.INPUT_SIZE, downsample=m.DOWNSAMPLE, image_dim=m.LATENT_DIM,
+                  temporal_length=m.TIME_LENGTH, predict_depth=m.PREDICT_DEPTH, fuse_pcloud=m.FUSE_PCLOUD,
+                  vibration_cost=vibration_cost)
+    net.load_state_dict({k.removeprefix('model.'): v for k, v in sd.items() if k.startswith('model.')}, strict=True)
+    return net.cuda().eval()
+
+
+def at_path(grid_map, states, bounds):
+    """Nearest map cell under each path point (rows: x from xbound max down; cols: y from ybound max down)."""
+    r = np.round((bounds['xbound'][1] - states[:, 0]) / bounds['xbound'][2] - .5).astype(int)
+    c = np.round((bounds['ybound'][1] - states[:, 1]) / bounds['ybound'][2] - .5).astype(int)
+    ok = (r >= 0) & (r < grid_map.shape[0]) & (c >= 0) & (c < grid_map.shape[1])
+    return np.where(ok, grid_map[r.clip(0, grid_map.shape[0] - 1), c.clip(0, grid_map.shape[1] - 1)], np.nan)
+
+
+def terrain_lookup(bag):
+    """Annotated terrain at absolute times (s, same clock as images.csv); None outside the segments."""
+    t0 = float(pd.read_csv(REPO / 'data/first_rgb_frame.csv').set_index('bag').t0_s[bag])
+    segs = pd.read_csv(REPO / 'data/terrain_segments.csv').query('bag == @bag')
+
+    def terrain(t_abs):
+        t = np.asarray(t_abs) - t0
+        out = np.full(t.shape, None, dtype=object)
+        for r in segs.itertuples():
+            out[(t >= r.t_start) & (t <= r.t_end)] = r.terrain
+        return out
+    terrain.t0 = t0
+    return terrain
+
+
+def auc(a, b):
+    """P(a > b) + 0.5 P(a == b); 0.5 = random."""
+    if len(a) == 0 or len(b) == 0:
+        return float('nan')
+    r = pd.Series(np.r_[a, b]).rank().to_numpy()
+    return float((r[:len(a)].sum() - len(a) * (len(a) + 1) / 2) / (len(a) * len(b)))
 
 
 def train_baselines(c):
@@ -93,15 +128,15 @@ def boot_stats(x, cols, mse_cols):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--weights', default='checkpoints/finetune_rover_vib/wayfaster_vib_epoch3.pt')
-    ap.add_argument('--name', default='vib_epoch3')
+    ap.add_argument('--weights', default='checkpoints/finetune_rover_vib_cal/checkpoint_epoch=2-valid_trav_loss=0.0151.ckpt')
+    ap.add_argument('--name', default='vib_cal_epoch2')
     ap.add_argument('--max-samples', type=int, default=0, help='quick test; 0 = all')
     ap.add_argument('--reuse-points', action='store_true', help='skip inference, read <name>/path_points.csv')
-    ap.add_argument('--cfg', default='configs/finetune_rover_vib.yaml', help="the model's training config (its validation data)")
+    ap.add_argument('--cfg', default='configs/finetune_rover_vib_cal.yaml', help="the model's training config (its validation data)")
     a = ap.parse_args()
     c = get_cfg(a.cfg)
-    out = HERE / a.name
-    out.mkdir(exist_ok=True)
+    out = REPO / 'results' / a.name
+    out.mkdir(parents=True, exist_ok=True)
     if a.reuse_points:
         d = pd.read_csv(out / 'path_points.csv')
         n = int(d['sample'].max()) + 1
@@ -114,7 +149,7 @@ def main():
 def infer(a, c, out):
     speed_table, constant = train_baselines(c)
     val = Dataset(c, c.DATASET.VALID_DATA)
-    new, old = load(a.weights, True, c.MODEL), load(E8, False, c.MODEL)
+    new = load(a.weights, True, c.MODEL)
     b = c.MODEL.GRID_BOUNDS
     looks = {}
     rows = []
@@ -142,7 +177,6 @@ def infer(a, c, out):
                        model=new.cost(f_pts, sp[:, 0][None, None], sp[:, 1][None, None])[0, 0, 0].cpu().numpy())
             for s in SPEEDS:
                 row[f'model_at_{s}'] = new.cost(f_pts, s, 0.)[0, 0, 0].cpu().numpy()
-            row['old_finetune'] = 1 - F.grid_sample(old(img, pc, K, E, dt)[0][:, :1], g, align_corners=True)[0, 0, 0].cpu().numpy()
             row['dist'] = torch.hypot(states[0, k, 0], states[0, k, 1]).cpu().numpy()
             h, _ = height_map(sample_points(val, rb, j), b, feat.shape[2:])
             for name, gm in zip(GEO, features(h)):
@@ -166,8 +200,7 @@ def infer(a, c, out):
 
 
 def report(a, d, n, constant, out):
-    # older path_points.csv files carry the crude 'geometry' column instead of GEO
-    cols = [k for k in ['model', 'speed_only', 'constant', 'geometry', *GEO, 'old_finetune', 'label_itself'] if k in d]
+    cols = [k for k in ['model', 'speed_only', 'constant', *GEO, 'label_itself'] if k in d]
     mse_cols = ['model', 'speed_only', 'constant']
     res = dict(caveat=CAVEAT, weights=a.weights, cfg=getattr(a, 'cfg', None), n_samples=n, constant_value=constant, **metrics(d, cols, mse_cols))
     if 'dist' in d:  # geometry thins out with range: AUC and coverage per distance band
