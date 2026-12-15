@@ -8,6 +8,8 @@ Files, all next to --output (video.mp4):
   video.mp4.metrics.csv  one row per map: time, inference ms, ms per model, map age, speed, GPU memory (PyTorch's peak)
   video.mp4.resources.csv  once a second: CPU %, RAM, and the GPU (tegrastats on a Jetson, else nvidia-smi) if found
   video.mp4.status.txt   every status message of the node (including the warnings)
+  video.mp4.tegrastats.txt  the Jetson's own tegrastats log (GPU load, temperatures, power, RAM), if the video command
+                         could run tegrastats on the Jetson host (it is not inside the container)
 
 Times in the summary are wall-clock times of this computer: do not use them for a bag played slower or faster than
 real time (the video itself follows the stamps and is fine).
@@ -58,11 +60,22 @@ def parse_tegrastats(line):
     """One tegrastats line -> {gpu_util_pct, gpu_temp_c, power_mw}; missing fields are left out."""
     out = {}
     for key, pattern in (('gpu_util_pct', r'GR3D_FREQ (\d+)%'), ('gpu_temp_c', r'(?:gpu|GPU)@([\d.]+)C'),
-                         ('power_mw', r'VDD_IN (\d+)mW')):
+                         ('power_mw', r'VDD_IN (\d+)mW'), ('tj_temp_c', r'tj@([\d.]+)C'),
+                         ('ram_used_mb', r'RAM (\d+)/\d+MB'), ('ram_total_mb', r'RAM \d+/(\d+)MB'),
+                         ('swap_used_mb', r'SWAP (\d+)/\d+MB')):
         match = re.search(pattern, line)
         if match:
             out[key] = float(match.group(1))
     return out
+
+
+def read_tegrastats_file(path):
+    """The tegrastats log the video command streamed into the container -> one dict per line ([] if none)."""
+    try:
+        with open(path) as handle:
+            return [row for row in (parse_tegrastats(line) for line in handle) if row]
+    except OSError:
+        return []
 
 
 class Resources(threading.Thread):
@@ -133,6 +146,8 @@ class Recorder(Node):
         self.create_subscription(String, args.status_topic, self.on_status, qos)
         # Light (no pixels): one message per camera frame, so it counts the frames without loading the Jetson.
         self.create_subscription(CameraInfo, args.camera_info_topic, self.on_input, qos_profile_sensor_data)
+        self.tegra_path = args.tegrastats_file
+        self.tegra_rows = []
         self.resources = Resources(args.output + '.resources.csv')
         self.resources.start()
         self.get_logger().info(f'recording {args.topic} to {args.output} at {args.fps} fps; '
@@ -224,19 +239,30 @@ class Recorder(Node):
         if mems:
             add(f'  GPU memory held by PyTorch (peak, the models only): {max(mems):.0f} MB')
         rows = self.resources.rows
+        tegra = self.tegra_rows
+        if tegra:
+            col = lambda key: [r[key] for r in tegra if r.get(key) is not None]
+            add(f'  Jetson, from tegrastats on the host ({len(tegra)} samples, one per second):')
+            for key, label, unit in (('gpu_util_pct', 'GPU load', '%'), ('gpu_temp_c', 'GPU temperature', 'C'),
+                                     ('tj_temp_c', 'hottest point (tj) temperature', 'C'), ('power_mw', 'whole-board power', 'mW'),
+                                     ('swap_used_mb', 'swap used', 'MB')):
+                if col(key):
+                    add(f'    {label}: mean {np.mean(col(key)):.0f}, peak {np.max(col(key)):.0f} {unit}')
+            if col('ram_used_mb'):
+                add(f'    RAM used (shared with the GPU): peak {np.max(col("ram_used_mb")):.0f} of {col("ram_total_mb")[0]:.0f} MB')
         if rows:
             col = lambda key: [r[key] for r in rows if r.get(key) is not None]
             add(f'  CPU load of the whole computer: mean {np.mean(col("cpu_pct")):.0f} %, peak {np.max(col("cpu_pct")):.0f} %')
             add(f'  RAM used: peak {np.max(col("ram_used_mb")):.0f} of {rows[0]["ram_total_mb"]:.0f} MB '
                 '(on a Jetson the GPU uses this same memory)')
-            if self.resources.tool:
+            if self.resources.tool and not tegra:
                 for key, label, unit in (('gpu_util_pct', 'GPU load', '%'), ('gpu_mem_mb', 'GPU memory in use (whole GPU)', 'MB'),
                                          ('gpu_temp_c', 'GPU temperature', 'C'), ('power_mw', 'power', 'mW')):
                     if col(key):
                         add(f'  {label}: mean {np.mean(col(key)):.0f}, peak {np.max(col(key)):.0f} {unit}')
                 if not any(col(k) for k in ('gpu_util_pct', 'gpu_mem_mb', 'gpu_temp_c', 'power_mw')):
                     add(f'  GPU: {self.resources.tool} gave no data (is the GPU driver loaded?)')
-            else:
+            elif not tegra:
                 add('  GPU: neither tegrastats nor nvidia-smi is in this container; run tegrastats on the Jetson in another '
                     'terminal during the recording')
         add('')
@@ -254,6 +280,8 @@ class Recorder(Node):
         self.status.close()
         self.resources.stop.set()
         self.resources.join(timeout=5)
+        if self.tegra_path:
+            self.tegra_rows = read_tegrastats_file(self.tegra_path)
         with open(self.args.output + '.metrics.csv', 'w') as handle:
             handle.write('t_s,inference_ms,models_ms,map_age_ms,speed_mps,gpu_mem_peak_mb\n')
             for m in self.maps:
@@ -275,6 +303,8 @@ def main():
     parser.add_argument('--status-topic', default='/rover/traversability/status')
     parser.add_argument('--camera-info-topic', default='/rover/zed2i/rgb/camera_info',
                         help='counts the camera frames (the node reads the same topic)')
+    parser.add_argument('--tegrastats-file', default='',
+                        help='tegrastats log streamed in by the video command (read when the recording ends)')
     parser.add_argument('--fps', type=float, default=10.0, help='frame rate of the video (default %(default)s)')
     parser.add_argument('--seconds', type=float, default=0.0, help='stop after this long (0 = until Ctrl+C)')
     args, ros_args = parser.parse_known_args()

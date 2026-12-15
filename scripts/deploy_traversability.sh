@@ -54,7 +54,7 @@ Commands:
                 running). Stops after --seconds or on Ctrl+C; also saves <file>.summary.txt (read it first),
                 .metrics.csv, .resources.csv and .status.txt.
   run           Start the node (ros2 launch rover_traversability traversability.launch.py) until Ctrl+C.
-                Launch arguments are passed on, e.g. checkpoint:=checkpoints/other.ckpt or device:=cpu
+                Launch arguments are passed on, e.g. checkpoint:=checkpoints/other.ckpt, device:=cpu or precision:=fp16
 
 Options:
   --checkpoint FILE   deploy: copy this .ckpt to ${DEST}/checkpoints/model.ckpt (the default the node loads)
@@ -235,24 +235,36 @@ run() {
 }
 
 video() {
-  local out="${VIDEO_OUT:-traversability_$(date +%Y%m%d_%H%M%S).mp4}" tmp="/tmp/traversability_video_$$" py
-  py="${tmp}.py"
+  local out="${VIDEO_OUT:-traversability_$(date +%Y%m%d_%H%M%S).mp4}" tmp="/tmp/traversability_video_$$" py cq group=""
+  py="${tmp}.py"; cq=$(printf '%q' "$CONTAINER_NAME")
   step "Copying the recorder to ${CONTAINER_NAME}"
-  host_run "docker exec -i $(printf '%q' "$CONTAINER_NAME") sh -c $(printf '%q' "cat > ${py}")" < "${SCRIPT_DIR}/record_traversability_video.py"
+  host_run "docker exec -i ${cq} sh -c $(printf '%q' "cat > ${py}")" < "${SCRIPT_DIR}/record_traversability_video.py"
+  # tegrastats (GPU load, temperatures, power) exists on the Jetson host, not in the container: stream its lines
+  # into a file in the container, where the recorder reads them when it stops.
+  if host_run "command -v tegrastats >/dev/null && command -v stdbuf >/dev/null"; then
+    group=$(host_run "setsid sh -c $(printf '%q' "stdbuf -oL tegrastats --interval 1000 | docker exec -i ${cq} sh -c 'cat > ${tmp}.tegrastats.txt'") >/dev/null 2>&1 </dev/null & echo \$!") || group=""
+  else
+    $LOCAL || warning "tegrastats (or stdbuf) not found on the host: no GPU load, temperature or power in the summary."
+  fi
   step "Recording /rover/traversability/image/compressed$([[ "$VIDEO_SECONDS" == 0 ]] && echo ' until Ctrl+C' || echo " for ${VIDEO_SECONDS} s")"
   local status=0
-  host_run_tty "$(container_cmd "$DOCKER_TTY" "python3 ${py} --output ${tmp}.mp4 --seconds ${VIDEO_SECONDS}")" || status=$?
-  step "Copying the video to ${out}"
-  if host_run "docker exec $(printf '%q' "$CONTAINER_NAME") test -s ${tmp}.mp4" ; then
-    host_run "docker exec $(printf '%q' "$CONTAINER_NAME") cat ${tmp}.mp4" > "$out"
-    for suffix in summary.txt metrics.csv resources.csv status.txt; do
-      host_run "docker exec $(printf '%q' "$CONTAINER_NAME") cat ${tmp}.mp4.${suffix}" > "${out}.${suffix}" || true
-    done
-    success "Saved ${out} ($(du -h "$out" | cut -f1)) and ${out}.{summary.txt,metrics.csv,resources.csv,status.txt}"
+  host_run_tty "$(container_cmd "$DOCKER_TTY" "python3 ${py} --output ${tmp}.mp4 --seconds ${VIDEO_SECONDS} --tegrastats-file ${tmp}.tegrastats.txt")" || status=$?
+  [[ -z "$group" ]] || host_run "kill -- -${group} 2>/dev/null; true"
+  step "Copying the files to ${out}"
+  local suffix copied=false
+  for suffix in summary.txt metrics.csv resources.csv status.txt tegrastats.txt; do
+    if host_run "docker exec ${cq} test -s ${tmp}.mp4.${suffix} -o -s ${tmp}.${suffix}"; then
+      host_run "docker exec ${cq} sh -c $(printf '%q' "cat ${tmp}.mp4.${suffix} 2>/dev/null || cat ${tmp}.${suffix}")" > "${out}.${suffix}" && copied=true
+    fi
+  done
+  if host_run "docker exec ${cq} test -s ${tmp}.mp4"; then
+    host_run "docker exec ${cq} cat ${tmp}.mp4" > "$out"
+    success "Saved ${out} ($(du -h "$out" | cut -f1)) and ${out}.{summary.txt,metrics.csv,resources.csv,status.txt$([[ -s "${out}.tegrastats.txt" ]] && echo ,tegrastats.txt)}"
   else
     warning "No video was written (no frames received?): is the node running and the picture topic subscribed? Exit code ${status}."
+    $copied && echo "The summary and the logs were saved as ${out}.summary.txt etc."
   fi
-  host_run "docker exec $(printf '%q' "$CONTAINER_NAME") sh -c $(printf '%q' "rm -f ${py} ${tmp}.mp4 ${tmp}.mp4.*")" || true
+  host_run "docker exec ${cq} sh -c $(printf '%q' "rm -f ${py} ${tmp}.mp4 ${tmp}.mp4.* ${tmp}.tegrastats.txt")" || true
 }
 
 connect
