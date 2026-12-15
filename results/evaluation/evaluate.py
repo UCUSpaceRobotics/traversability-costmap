@@ -2,7 +2,7 @@
 """ROADMAP step 3: the vibration-cost model next to simple baselines, per terrain, on the validation set.
 
 Run from wayfaster/ (config paths are relative to it):
-  <venv>/bin/python ../results/evaluation/evaluate.py [--weights W] [--name N] [--max-samples K] [--reuse-points]
+  <venv>/bin/python ../results/evaluation/evaluate.py [--weights W] [--cfg C] [--name N] [--max-samples K] [--reuse-points]
 (~30 min on the GPU; --reuse-points recomputes the metrics from an existing path_points.csv in ~1 min)
 Defaults: the published epoch-3 model. Writes results/evaluation/<name>/:
   metrics.json      per terrain and overall: error vs label (mean squared), stones-vs-ground AUC,
@@ -122,8 +122,9 @@ def main():
     ap.add_argument('--name', default='vib_epoch3')
     ap.add_argument('--max-samples', type=int, default=0, help='quick test; 0 = all')
     ap.add_argument('--reuse-points', action='store_true', help='skip inference, read <name>/path_points.csv')
+    ap.add_argument('--cfg', default='configs/finetune_rover_vib.yaml', help="the model's training config (its validation data)")
     a = ap.parse_args()
-    c = get_cfg('configs/finetune_rover_vib.yaml')
+    c = get_cfg(a.cfg)
     out = HERE / a.name
     out.mkdir(exist_ok=True)
     if a.reuse_points:
@@ -190,7 +191,7 @@ def infer(a, c, out):
 def report(a, d, n, constant, out):
     cols = ['model', 'speed_only', 'constant', 'geometry', 'old_finetune', 'label_itself']
     mse_cols = ['model', 'speed_only', 'constant']
-    res = dict(caveat=CAVEAT, weights=a.weights, n_samples=n, constant_value=constant, **metrics(d, cols, mse_cols))
+    res = dict(caveat=CAVEAT, weights=a.weights, cfg=getattr(a, 'cfg', None), n_samples=n, constant_value=constant, **metrics(d, cols, mse_cols))
     # 95% CIs: resample ~10 s blocks of samples.
     blocks = d['sample'] // BLOCK
     groups = {k: x for k, x in d.groupby(blocks)}
