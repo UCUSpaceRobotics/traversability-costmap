@@ -1,57 +1,44 @@
 # =========================
-# Data & Models
-# =========================
-
-# Ignore TensorBoard/WandB logs if you use them
-runs/
-wandb/
-
-# Big ROS2 bags
-data/raw/**/*.mcap
-
-# Hugging Face download cache (created by `hf download --local-dir`)
-.cache/
-
-reports/
-
-# =========================
-# ROS 2 & Colcon
-# =========================
-build/
-install/
-log/
-.colcon/
-*.bag
-*.db3
-*.db3-shm
-*.db3-wal
-
-# =========================
-# Python & Virtual Environments
+# Python
 # =========================
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 
-# Virtual Environments
+# Virtual environments and secrets
 .venv/
 venv/
 env/
 ENV/
 .env
 
-# Jupyter Notebooks
+# Jupyter
 .ipynb_checkpoints/
 
-# Type hints and testing
-.mypy_cache/
+# Test, type and coverage caches
 .pytest_cache/
+.mypy_cache/
 .coverage
 htmlcov/
 
 # =========================
-# C++ (For ROS 2 Nav2 Plugin)
+# ROS 2 and colcon
+# =========================
+build/
+install/
+log/
+.colcon/
+
+# Recorded bags (the raw bag metadata under data/raw stays tracked)
+*.bag
+*.db3
+*.db3-shm
+*.db3-wal
+data/raw/**/*.mcap
+
+# =========================
+# C++ build artifacts (Nav2 plugin)
 # =========================
 *.o
 *.obj
@@ -63,7 +50,7 @@ htmlcov/
 *.app
 
 # =========================
-# OS & IDEs
+# OS and editors
 # =========================
 # macOS
 .DS_Store
@@ -75,35 +62,39 @@ Thumbs.db
 ehthumbs.db
 Desktop.ini
 
-# IDEs
+# Editors
 .vscode/
 .idea/
 *.swp
 *.swo
 
 # =========================
-# AI Context
+# Project: data, models and generated files
 # =========================
-ai-context/
+# Training logs
+runs/
+wandb/
 
-# =========================
-# Local copy of the Hugging Face model repo (hf download; see README.md)
-# =========================
+# Model weights and the local copy of the Hugging Face model repo (hf download; see README.md)
+wayfaster/checkpoints/
 /hf-model/
 
-# =========================
-# Generated outputs (evaluate.py, showcase.py write to results/)
-# =========================
-wayfaster/checkpoints/
+# Hugging Face download cache (hf download --local-dir)
+.cache/
+
+# Outputs of evaluate.py, showcase.py and the bag reports
 results/
-
-# Third-party paper copy (link in README.md) and the Hugging Face dataset's own LFS rules
-wayfaster.pdf
-data/.gitattributes
-papers/
-
-# Session log
-notes/
+reports/
 
 # Recordings and metrics saved by scripts/deploy_traversability.sh video
 /recordings/
+
+# Third-party paper copies (link in README.md) and the Hugging Face dataset's own LFS rules
+wayfaster.pdf
+papers/
+data/.gitattributes
+
+# =========================
+# Local notes and AI context
+# =========================
+notes/
