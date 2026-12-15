@@ -1,5 +1,6 @@
 """Vibration-cost labels (ROADMAP Change 1); costs: 0 = smooth, higher = rougher.
-Step 1a compared band_power and var_cost; the trained label is log_cost(band_power), via vibration_labels().
+Step 1a compared band_power and var_cost; the trained label is log_cost(band_power), via vibration_labels();
+at() looks it up for each pose.
 
 Input: windows of vertical (gravity-axis) acceleration in m/s², shape (..., n). Both papers use the
 robot's z-axis acceleration (HDIF Sec. III-A, Zhu Sec. 2.2). Our IMU sits in the ZED, pitched ~17°
@@ -84,3 +85,13 @@ def vibration_labels(bag):
     W = int(WIN_S * HZ)
     cost = log_cost(band_power(np.lib.stride_tricks.sliding_window_view(acc_z, W), HZ))
     return g[W // 2:len(g) - W + 1 + W // 2], np.where(gaps[W - 1:] == gaps[:len(g) - W + 1], cost, np.nan)
+
+
+def at(stamps_ns, series):
+    """Label for each pose: nearest centred-window value (grid is 10 ms); NaN outside the series."""
+    t, v = series
+    i = np.clip(np.searchsorted(t, stamps_ns), 1, len(t) - 1)
+    i -= (stamps_ns - t[i - 1]) < (t[i] - stamps_ns)
+    out = v[i].astype(float)
+    out[(stamps_ns < t[0]) | (stamps_ns > t[-1])] = np.nan
+    return out

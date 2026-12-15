@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'preprocessing'))
-from src.labels.vibration_cost import CONSTANTS, band_power, log_cost, normalise_band_power, var_cost  # noqa: E402
+from src.labels.vibration_cost import CONSTANTS, at, band_power, log_cost, normalise_band_power, var_cost  # noqa: E402
 
 HZ = 100
 T = np.arange(HZ) / HZ  # one 1 s window
@@ -45,6 +45,14 @@ class VarCostTests(unittest.TestCase):
     def test_extremes(self):
         self.assertAlmostEqual(var_cost(np.full(5, 9.8), 9.8, .3), 0.)
         self.assertAlmostEqual(var_cost(np.array([9.8 + 3, 9.8 - 3]), 9.8, .3), 1., places=6)  # 10 sigma
+
+
+class LookupTests(unittest.TestCase):
+    def test_nearest_window_and_nan_outside(self):
+        series = (np.array([0, 10, 20], dtype=np.int64), np.array([.1, np.nan, .9]))
+        out = at(np.array([-1, 4, 6, 19, 21], dtype=np.int64), series)
+        np.testing.assert_array_equal(out[[1, 3]], [.1, .9])
+        self.assertTrue(np.isnan(out[[0, 2, 4]]).all())  # before, NaN window (masked), after
 
 
 if __name__ == '__main__':

@@ -4,7 +4,7 @@
 TAG: 'finetune_rover_vib_cal'   # checkpoints go to checkpoints/<TAG>/
 
 DATASET:
-    # As finetune_rover_vib, but with the camera calibrated per session (ROADMAP Change 2 step a). Produced by, per session s:
+    # Vibration-cost label (--vib-label), camera calibrated per session (config/camera_calibration). Produced by, per session s:
     #   preprocess_wayfaster.py convert --input data/raw/$s --output wayfaster/dataset/rover_vib_cal --manifest data/manifest.csv --vib-label --cam2base-json config/camera_calibration/$s.json
     TRAIN_DATA: ['dataset/rover_vib_cal/train']
     VALID_DATA: ['dataset/rover_vib_cal/val']   # whole held-out recordings, never frames of a train recording
@@ -16,11 +16,11 @@ OPTIMIZER:
 TRAINING:
     BATCHSIZE: 4
     WORKERS: 4
-    EPOCHS: 4            # the 10-epoch run was best at epoch 3 and overfit after (results/train_vib)
+    EPOCHS: 4            # the earlier 10-epoch run was best at epoch 3 and overfit after (docs/results.md)
     VERBOSE: False
     GAMMA: 1.0
     DEPTH_WEIGHT: 0.1
-    HORIZON: 150         # HORIZON * DT = 15 s = the converter's --future-seconds (default with --rhe)
+    HORIZON: 150         # HORIZON * DT = 15 s = the converter's --future-seconds (default with --vib-label)
     DT: 0.1
 
 MODEL:

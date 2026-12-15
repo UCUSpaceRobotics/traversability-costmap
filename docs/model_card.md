@@ -14,7 +14,7 @@ datasets:
 **Files.** Use `wayfaster_vib_cal_epoch2.pt` (recommended, 2026-12-15) with `finetune_rover_vib_cal.yaml`:
 the same model retrained on data with a per-session camera calibration (`camera_calibration/*.json`;
 the original camera transform tilted the cinema point cloud by 20°). `wayfaster_vib_epoch3.pt`
-(`finetune_rover_vib.yaml`) is the first, uncalibrated version, kept for comparison. Both load with the code below.
+(`finetune_rover_vib.yaml`, at git tag `archive/experiments`) is the first, uncalibrated version, kept for comparison. Both load with the code below.
 Showcase frames: `showcase_calibrated.png` vs `showcase_uncalibrated.png`.
 
 Top-down (bird's-eye-view) cost map for the UCU Space Robotics rover, from six ZED 2i RGB-D frames.
