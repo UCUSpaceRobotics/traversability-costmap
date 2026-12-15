@@ -146,10 +146,10 @@ def model_info():
         if value:
             params[key] = value.strip().strip("'\"")
     lines = [f'node: {node}']
-    for key in ('precision', 'device', 'model_config', 'model_label', 'compare_label', 'max_rate_hz', 'pixel_step'):
+    for key in ('precision', 'device', 'model_config', 'max_rate_hz', 'pixel_step'):
         if key in params:
             lines.append(f'{key}: {params[key]}')
-    for key in ('checkpoint', 'compare_checkpoint'):
+    for key in ('checkpoint',):
         path = params.get(key, '')
         if not path:
             continue

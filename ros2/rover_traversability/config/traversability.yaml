@@ -8,9 +8,6 @@
     checkpoint: checkpoints/model.ckpt      # vibration model (has cost_head) or the older (mu, nu) model; detected
     model_config: wayfaster/configs/temporal_model.yaml   # only its MODEL section is read (sizes, grid bounds)
     device: cuda                            # cuda or cpu
-    compare_checkpoint: ''                  # '' = one model. A second checkpoint: both run on the same window (same config)
-    model_label: model                      # names in the image when two models run
-    compare_label: compare
     precision: fp32                         # fp16 = mixed precision on the GPU: faster, same checkpoint (check the maps)
 
     # --- inputs (relative topics resolve under the pushed namespace) ---
@@ -41,8 +38,6 @@
     # --- output topics (relative names resolve under the pushed namespace) ---
     costmap_topic: traversability/costmap   # OccupancyGrid: the vibration cost, or 1 - mu for a (mu, nu) model
     costmap_nu_topic: traversability/costmap_nu   # only a (mu, nu) model: 1 - nu (angular)
-    compare_costmap_topic: traversability/compare/costmap         # the second model (compare_checkpoint)
-    compare_costmap_nu_topic: traversability/compare/costmap_nu   # ... only if it is a (mu, nu) model
     image_topic: traversability/image       # camera next to the maps; only produced while subscribed
     compressed_image_topic: traversability/image/compressed   # the same as JPEG
     status_topic: traversability/status     # speed used, latency, or why there is no map

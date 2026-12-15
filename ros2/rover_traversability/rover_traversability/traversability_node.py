@@ -7,8 +7,6 @@
     /tf, /tf_static                    camera pose in base_footprint at each image time   in
     traversability/costmap             nav_msgs/OccupancyGrid in base_footprint, 0 = smooth .. 100 = rough, -1 = not seen
     traversability/costmap_nu          the second map of a (mu, nu) model (1 - nu, angular); not published otherwise
-    traversability/compare/costmap     the same for a second model (compare_checkpoint); not published without one
-    traversability/compare/costmap_nu  ... and its second map, if that model is a (mu, nu) model
     traversability/image               sensor_msgs/Image: camera next to the cost map(s)
     traversability/image/compressed    the same as JPEG, for viewing on the laptop over Wi-Fi
     traversability/status              std_msgs/String: model, speed used, latency, or why there is no map
@@ -18,9 +16,6 @@ with INTER_AREA, depth voxelized at full resolution, camera poses from odometry 
 (never extrapolated) with the converter's own code, camera-to-base from TF at image time. Every RGB-D pair
 enters the window of the last TIME_LENGTH frames; the model runs on the newest window whenever it is free,
 so slow inference skips windows, never frames.
-
-With compare_checkpoint set, a second model runs on exactly the same prepared window (same frames, depth
-points, poses, speed), one after the other on the same GPU: the two maps differ only by the model.
 """
 import os
 import signal
@@ -83,12 +78,6 @@ class TraversabilityNode(Node):
         config, device, precision = (repo_path(param('model_config', 'wayfaster/configs/temporal_model.yaml')),
                                      param('device', 'cuda'), param('precision', 'fp32'))
         self.model = Model(repo_path(param('checkpoint', 'checkpoints/model.ckpt')), config, device, precision)
-        self.models = [self.model]   # the first one sets the input size, grid and window length for all
-        self.labels = [param('model_label', 'model')]
-        compare = param('compare_checkpoint', '')
-        if compare:   # same config, so both models take exactly the same inputs
-            self.models.append(Model(repo_path(compare), config, device, precision))
-            self.labels.append(param('compare_label', 'compare'))
         self.base_frame = param('base_frame', 'base_footprint')
         self.odom_frame = param('odom_frame', 'odom')
         self.camera_frame = param('camera_frame', '')   # '' = frame_id of the RGB images
@@ -150,21 +139,17 @@ class TraversabilityNode(Node):
                                  self.on_camera_info, qos_profile_sensor_data, callback_group=inputs)
         self.create_subscription(Odometry, param('odom_topic', 'odom'), self.on_odom, 50, callback_group=inputs)
         # One cost map per model output: the vibration model has one, the (mu, nu) model two.
-        topics = [[param('costmap_topic', 'traversability/costmap'), param('costmap_nu_topic', 'traversability/costmap_nu')],
-                  [param('compare_costmap_topic', 'traversability/compare/costmap'),
-                   param('compare_costmap_nu_topic', 'traversability/compare/costmap_nu')]]
-        self.costmap_pubs = [[self.create_publisher(OccupancyGrid, topic, 1)
-                              for topic in names[:1 if model.vibration else 2]]
-                             for model, names in zip(self.models, topics)]
+        topics = [param('costmap_topic', 'traversability/costmap'), param('costmap_nu_topic', 'traversability/costmap_nu')]
+        self.costmap_pubs = [self.create_publisher(OccupancyGrid, topic, 1)
+                             for topic in topics[:1 if self.model.vibration else 2]]
         self.image_pub = self.create_publisher(Image, param('image_topic', 'traversability/image'), 1)
         self.jpeg_pub = self.create_publisher(CompressedImage, param('compressed_image_topic', 'traversability/image/compressed'), 1)
         self.status_pub = self.create_publisher(String, param('status_topic', 'traversability/status'), 1)
         # Inference in its own group, so images and odometry keep arriving while it runs.
         self.create_timer(0.02, self.tick, callback_group=MutuallyExclusiveCallbackGroup())
 
-        kinds = ', '.join(f"{label}: {'vibration cost' if m.vibration else '(mu, nu)'}"
-                          for label, m in zip(self.labels, self.models))
-        self.get_logger().info(f'model(s) on {self.model.device} ({kinds}); waiting for {self.model.frames} RGB-D frames')
+        kind = 'vibration cost' if self.model.vibration else '(mu, nu)'
+        self.get_logger().info(f'model on {self.model.device} ({kind}); waiting for {self.model.frames} RGB-D frames')
 
     # ---------- inputs ----------
 
@@ -277,20 +262,17 @@ class TraversabilityNode(Node):
         pcloud = geometry.voxelize([f.points for f in window], extrinsics, self.model.bounds)
         colors, Ks, extr = (np.stack([f.color for f in window]), np.stack([f.K for f in window]),
                             np.stack(extrinsics))
-        results, times = [], []
-        for model in self.models:   # the same window for every model
-            started = time.monotonic()
-            results.append(model.predict(colors, pcloud, Ks, extr, speed, turn_rate))
-            times.append((time.monotonic() - started) * 1000)
+        started = time.monotonic()
+        result = self.model.predict(colors, pcloud, Ks, extr, speed, turn_rate)
+        model_ms = (time.monotonic() - started) * 1000
         latency = (time.monotonic() - self.last_run) * 1000
-        self.publish(window[-1], results)
+        self.publish(window[-1], result)
         age = (self.get_clock().now().nanoseconds - newest) / 1e6
-        what = [(f'speed {speed:.2f} m/s (odometry), turn rate {turn_rate:.2f} rad/s' if m.vibration else '(mu, nu) model')
-                + f', model {t:.0f} ms' for m, t in zip(self.models, times)]
-        prefix = [f'{label}: ' for label in self.labels] if len(self.models) > 1 else ['']
+        what = (f'speed {speed:.2f} m/s (odometry), turn rate {turn_rate:.2f} rad/s' if self.model.vibration
+                else '(mu, nu) model')
         gpu = (f', gpu mem {torch.cuda.max_memory_allocated() / 2**20:.0f} MB peak'   # PyTorch's own, not the whole GPU
                if self.model.device.type == 'cuda' else '')
-        self.report('ok: ' + '; '.join(p + w for p, w in zip(prefix, what))
+        self.report(f'ok: {what}, model {model_ms:.0f} ms'
                     + f'; inference {latency:.0f} ms, map age {age:.0f} ms{gpu}')
 
     def extrinsics(self, window, odom):
@@ -308,8 +290,8 @@ class TraversabilityNode(Node):
 
     # ---------- outputs ----------
 
-    def publish(self, frame, results):
-        """results: one list of [(label, cost)] per model."""
+    def publish(self, frame, result):
+        """result: the model's [(label, cost)] maps."""
         stamp = Time(nanoseconds=frame.stamp).to_msg()
         resolution, width, height, origin_x, origin_y = self.layout
         grid = OccupancyGrid()
@@ -321,16 +303,13 @@ class TraversabilityNode(Node):
         grid.info.origin.orientation.w = 1.0
         observed = (geometry.observed_mask(self.model.bounds, frame.K, self.model.input_size, frame.cam2base)
                     if self.mark_unobserved else None)
-        for pubs, maps in zip(self.costmap_pubs, results):
-            for pub, (_, cost) in zip(pubs, maps):
-                grid.data = geometry.to_occupancy(cost, observed).tolist()
-                pub.publish(grid)
+        for pub, (_, cost) in zip(self.costmap_pubs, result):
+            grid.data = geometry.to_occupancy(cost, observed).tolist()
+            pub.publish(grid)
 
         if not (self.image_pub.get_subscription_count() or self.jpeg_pub.get_subscription_count()):
             return
-        maps = [(f'{label}: {name}' if len(self.models) > 1 else name, cost)
-                for label, result in zip(self.labels, results) for name, cost in result]
-        image = view.render(frame.rgb, maps, self.model.bounds, self.image_height, observed)
+        image = view.render(frame.rgb, result, self.model.bounds, self.image_height, observed)
         if self.image_pub.get_subscription_count():
             msg = Image(height=image.shape[0], width=image.shape[1], encoding='rgb8',
                         step=image.shape[1] * 3, data=image.tobytes())
