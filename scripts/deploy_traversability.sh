@@ -27,6 +27,8 @@ WIFI_SSID="${ROVER_WIFI_SSID:-ERC_UCUSpaceRobotics_A}"
 WIFI_PASS="${ROVER_WIFI_PASS:-19283746}"
 CHECKPOINT=""
 COMPARE_CHECKPOINT=""
+VIDEO_OUT=""
+VIDEO_SECONDS=0
 USE_ETH=false
 NO_WIFI=false
 LOCAL=false
@@ -48,6 +50,8 @@ Runs the live traversability map (ros2/rover_traversability) in the rover contai
 Commands:
   deploy        Copy the package, model code and (with --checkpoint) weights into the container, then build.
   check         Show PyTorch/CUDA, setuptools, the deployed checkpoint and whether the input topics exist.
+  video         Record the node's picture topic to a video on this computer (needs the node running).
+                Stops after --seconds or on Ctrl+C; also saves <file>.status.txt (speed, time per model).
   run           Start the node (ros2 launch rover_traversability traversability.launch.py) until Ctrl+C.
                 Launch arguments are passed on, e.g. checkpoint:=checkpoints/other.ckpt or device:=cpu
 
@@ -56,6 +60,8 @@ Options:
   --compare-checkpoint FILE
                       deploy: a second .ckpt to ${DEST}/checkpoints/compare.ckpt; run it next to the first with
                       compare_checkpoint:=checkpoints/compare.ckpt
+  --out FILE          video: output file on this computer (Default: traversability_<date>.mp4)
+  --seconds N         video: stop after N seconds (Default: until Ctrl+C)
   --dest DIR          Directory in the container (Default: ${DEST}, env TRAVERSABILITY_DIR)
   --local             Use a container on this computer instead of the rover (default container: rover_dev)
   --eth               Use wired Ethernet connection (${JETSON_ETHERNET_IP}) instead of hotspot.
@@ -86,7 +92,7 @@ need_arg() { [[ "$2" -ge 2 ]] || error "$1 requires an argument."; }
 [[ "$#" -gt 0 ]] || { show_help; exit 1; }
 COMMAND="$1"; shift
 case "$COMMAND" in
-  deploy|check|run) ;;
+  deploy|check|run|video) ;;
   -h|--help) show_help; exit 0;;
   *) error "Unknown command: '${COMMAND}'.\nRun '$0 --help' for usage.";;
 esac
@@ -96,6 +102,8 @@ while [[ "$#" -gt 0 ]]; do
   case $1 in
     --checkpoint) need_arg "$1" "$#"; CHECKPOINT="$2"; shift 2;;
     --compare-checkpoint) need_arg "$1" "$#"; COMPARE_CHECKPOINT="$2"; shift 2;;
+    --out)        need_arg "$1" "$#"; VIDEO_OUT="$2"; shift 2;;
+    --seconds)    need_arg "$1" "$#"; VIDEO_SECONDS="$2"; shift 2;;
     --dest)       need_arg "$1" "$#"; DEST="$2"; shift 2;;
     --local)      LOCAL=true; shift;;
     --eth)        USE_ETH=true; JETSON_IP="${JETSON_ETHERNET_IP}"; shift;;
@@ -114,6 +122,8 @@ while [[ "$#" -gt 0 ]]; do
   esac
 done
 
+[[ -z "$VIDEO_OUT" && "$VIDEO_SECONDS" == 0 || "$COMMAND" == video ]] || error "--out and --seconds work only with video."
+[[ "$VIDEO_SECONDS" =~ ^[0-9]+([.][0-9]+)?$ ]] || error "--seconds needs a number, got: ${VIDEO_SECONDS}"
 [[ -z "$CHECKPOINT" || "$COMMAND" == deploy ]] || error "--checkpoint works only with deploy."
 [[ -z "$CHECKPOINT" || -f "$CHECKPOINT" ]] || error "Checkpoint not found: ${CHECKPOINT}"
 [[ -z "$COMPARE_CHECKPOINT" || "$COMMAND" == deploy ]] || error "--compare-checkpoint works only with deploy."
@@ -221,6 +231,25 @@ run() {
   step "Starting the node (Ctrl+C to stop)"
   host_run_tty "$(container_cmd "$DOCKER_TTY" \
     "source ${dest_q}/install/setup.bash && ros2 launch rover_traversability traversability.launch.py${args}")"
+}
+
+video() {
+  local out="${VIDEO_OUT:-traversability_$(date +%Y%m%d_%H%M%S).mp4}" tmp="/tmp/traversability_video_$$" py
+  py="${tmp}.py"
+  step "Copying the recorder to ${CONTAINER_NAME}"
+  host_run "docker exec -i $(printf '%q' "$CONTAINER_NAME") sh -c $(printf '%q' "cat > ${py}")" < "${SCRIPT_DIR}/record_traversability_video.py"
+  step "Recording /rover/traversability/image/compressed$([[ "$VIDEO_SECONDS" == 0 ]] && echo ' until Ctrl+C' || echo " for ${VIDEO_SECONDS} s")"
+  local status=0
+  host_run_tty "$(container_cmd "$DOCKER_TTY" "python3 ${py} --output ${tmp}.mp4 --seconds ${VIDEO_SECONDS}")" || status=$?
+  step "Copying the video to ${out}"
+  if host_run "docker exec $(printf '%q' "$CONTAINER_NAME") test -s ${tmp}.mp4" ; then
+    host_run "docker exec $(printf '%q' "$CONTAINER_NAME") cat ${tmp}.mp4" > "$out"
+    host_run "docker exec $(printf '%q' "$CONTAINER_NAME") cat ${tmp}.mp4.status.txt" > "${out}.status.txt" || true
+    success "Saved ${out} ($(du -h "$out" | cut -f1)) and ${out}.status.txt"
+  else
+    warning "No video was written (no frames received?): is the node running and the picture topic subscribed? Exit code ${status}."
+  fi
+  host_run "docker exec $(printf '%q' "$CONTAINER_NAME") rm -f ${py} ${tmp}.mp4 ${tmp}.mp4.status.txt" || true
 }
 
 connect

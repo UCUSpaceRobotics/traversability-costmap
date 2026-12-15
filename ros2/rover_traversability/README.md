@@ -91,6 +91,19 @@ The laptop must use the rover's `ROS_DOMAIN_ID` (90).
   topic over Wi-Fi; the raw one is about 1–1.5 MB per frame.
 - **RViz**: add a Map display on `/rover/traversability/costmap`, color scheme `costmap`, fixed frame `odom`.
 
+## Saving a video of the live picture
+
+With the node running, from the repository root:
+
+```bash
+scripts/deploy_traversability.sh video --seconds 120 --out run.mp4   # or without --seconds: until Ctrl+C
+```
+
+It records `/rover/traversability/image/compressed` (camera plus the map of each model) in the rover container
+(`scripts/record_traversability_video.py`) and copies the files to this computer: `run.mp4` (10 fps, real time:
+the picture is held until the next map arrives) and `run.mp4.status.txt` (every status line: speed, time per
+model, map age). `--local` and `--container` work as for the other commands.
+
 ## Replaying a recorded bag
 
 A bag has only the compressed images (`.../image_rect_color/compressed`, `.../depth_registered/compressedDepth`),
