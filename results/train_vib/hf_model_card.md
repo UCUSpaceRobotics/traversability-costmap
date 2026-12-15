@@ -11,13 +11,18 @@ datasets:
 
 # Traversability costmap: vibration cost conditioned on speed (WayFASTER fine-tune)
 
+**Files.** Use `wayfaster_vib_cal_epoch2.pt` (recommended, 2026-12-15) with `finetune_rover_vib_cal.yaml`:
+the same model retrained on data with a per-session camera calibration (`camera_calibration/*.json`;
+the original camera transform tilted the cinema point cloud by 20°). `wayfaster_vib_epoch3.pt`
+(`finetune_rover_vib.yaml`) is the first, uncalibrated version, kept for comparison. Both load with the code below.
+Showcase frames: `showcase_calibrated.png` vs `showcase_uncalibrated.png`.
+
 Top-down (bird's-eye-view) cost map for the UCU Space Robotics rover, from six ZED 2i RGB-D frames.
 Each 10 × 10 cm cell gets a **vibration cost** (0 = smooth, 1 = rough) **at a speed and turn rate you choose**,
 e.g. "how hard will the rover shake here at 0.5 m/s?".
 
 **Status: experimental.** Validation recordings double as the test set and share sites with training,
 so the scores below mean "new drives in seen places", not performance in a new location.
-No comparison against simple baselines (constant guess, geometry only) has been made yet.
 
 ## What it is
 
@@ -35,7 +40,23 @@ No comparison against simple baselines (constant guess, geometry only) has been 
   [ucu-space-robotics/traversability-costmap](https://huggingface.co/datasets/ucu-space-robotics/traversability-costmap).
   Validation: 2 whole held-out recordings (about 7 minutes) from the same sites.
 
-## Results (validation, epoch 3)
+## Results vs simple baselines (validation, calibrated model, epoch 2)
+
+Mean squared error against the measured label (lower = better; the label's own noise floor is about 0.014):
+
+| terrain | this model | uncalibrated epoch 3 | speed only (no image) | constant guess |
+|---|---|---|---|---|
+| all | 0.0156 | 0.0166 | 0.029 | 0.107 |
+| ground | 0.0133 | 0.0145 | 0.0120 | 0.089 |
+| stones | 0.0186 | 0.0169 | 0.060 | 0.0177 |
+| leaves | 0.0163 | 0.0186 | 0.036 | 0.198 |
+
+Stones vs ground AUC (0.5 = random, 1 = perfect): 0.915 (the label itself: 0.913). Ranking within one
+terrain is weak (Spearman 0.16–0.25): the model knows *which kind of place* it is, not where single rocks are.
+Differences between the two versions are within the confidence ranges. Epoch 2 was chosen on the validation
+recordings, which are also the test set.
+
+## Results of the first version (validation, epoch 3)
 
 | | value |
 |---|---|
@@ -58,11 +79,11 @@ branch `rhe-mu-only-labels`, `wayfaster/wayfaster/models/traversability_net.py`
 import torch, yaml
 from models.traversability_net import TravNet
 
-m = yaml.safe_load(open('finetune_rover_vib.yaml'))['MODEL']
+m = yaml.safe_load(open('finetune_rover_vib_cal.yaml'))['MODEL']
 net = TravNet(m['GRID_BOUNDS'], m['INPUT_SIZE'], downsample=m['DOWNSAMPLE'], image_dim=m['LATENT_DIM'],
               temporal_length=m['TIME_LENGTH'], predict_depth=m['PREDICT_DEPTH'],
               fuse_pcloud=m['FUSE_PCLOUD'], vibration_cost=True)
-sd = torch.load('wayfaster_vib_epoch3.pt', weights_only=True)['state_dict']
+sd = torch.load('wayfaster_vib_cal_epoch2.pt', weights_only=True)['state_dict']
 net.load_state_dict({k.removeprefix('model.'): v for k, v in sd.items()}, strict=True)
 net.eval()
 
