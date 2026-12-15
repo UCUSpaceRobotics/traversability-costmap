@@ -8,6 +8,7 @@ a launch that already pushed it includes this with rover_namespace:=''.
 
     ros2 launch rover_traversability traversability.launch.py
     ros2 launch rover_traversability traversability.launch.py checkpoint:=checkpoints/other.ckpt
+    ros2 launch rover_traversability traversability.launch.py precision:=fp16   # mixed precision on the GPU: faster
     ros2 launch rover_traversability traversability.launch.py compare_checkpoint:=checkpoints/compare.ckpt   # two models
     ros2 launch rover_traversability traversability.launch.py params_file:=/path/to/my.yaml
     ros2 launch rover_traversability traversability.launch.py replay:=true   # recorded bag, see README.md
@@ -21,7 +22,7 @@ from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node, PushRosNamespace
 
 # Launch arguments that override the parameter of the same name when not empty.
-OVERRIDES = ('repo_root', 'checkpoint', 'compare_checkpoint', 'device')
+OVERRIDES = ('repo_root', 'checkpoint', 'compare_checkpoint', 'device', 'precision')
 
 
 def _nodes(context):

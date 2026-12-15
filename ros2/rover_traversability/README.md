@@ -54,14 +54,30 @@ from the deployed copy of this repository (`repo_root`). If you change them, dep
 
 ## Setup on the rover (once per container)
 
-1. **PyTorch.** Inside `rover_prod`, install NVIDIA's PyTorch wheel and a matching torchvision for JetPack 6.2
-   (L4T R36.4, Python 3.10), following NVIDIA's "Installing PyTorch for Jetson Platform". The default
-   `pip install torch` gives a CPU-only build on the Jetson.
+1. **PyTorch** (verified on the rover: L4T R36.5.2, CUDA 12.6.0, Python 3.10, NumPy 2.2.6). The default
+   `pip install torch` and PyPI's `torch` for aarch64 are CPU-only builds; with PyPI as an extra index pip even
+   prefers them over the Jetson wheel of the same version. Install from the Jetson index only, without
+   dependencies (a plain install pulls dependencies from PyPI and may upgrade setuptools), as root in the container:
+   ```bash
+   pip3 install --no-cache-dir --force-reinstall --no-deps --index-url https://pypi.jetson-ai-lab.io/jp6/cu126/+simple \
+       torch==2.9.1 torchvision==0.24.1
+   pip3 install --no-cache-dir 'sympy>=1.13.3' networkx jinja2 filelock fsspec typing-extensions
+   pip3 install --no-cache-dir --no-deps nvidia-cudss-cu12==0.7.1.6      # libcudss.so.0, which torch 2.9+ needs
+   echo /usr/local/lib/python3.10/dist-packages/nvidia/cu12/lib > /etc/ld.so.conf.d/cudss.conf && ldconfig
+   ```
+   Why these versions: `cu126` matches the container's CUDA 12.6; torch 2.8.0 imports but was built for NumPy 1
+   (`from_numpy` fails with the image's NumPy 2); cuDSS 1.0 has the wrong file name (`.so.1`). The container's
+   cuSOLVER is older than torch 2.9 expects, so the GPU `torch.inverse` fails; the node notices at start-up and
+   inverts the few 3x3 rotations on the CPU (one warning, no effect on the maps).
+   **OpenCV:** the image's apt `cv2` (4.5.4) was built for NumPy 1 and crashes with its NumPy 2, and the node
+   imports it: `pip3 install --no-cache-dir --no-deps opencv-python-headless==4.12.0.88`.
+   Check: `python3 -c "import torch, cv2; print(torch.__version__, torch.cuda.is_available(), cv2.__version__)"`
+   prints `True`; `deploy_traversability.sh check` shows the GPU name.
 2. **Check setuptools.** Run `python3 -c "import setuptools; print(setuptools.__version__)"`. PyTorch depends on
    setuptools, and pip may install a newer one into `/usr/local`. With Ubuntu's old `packaging` that breaks
    **every** colcon build in the container, the rover's own workspace included
    (`canonicalize_version() got an unexpected keyword argument`). If it is not 59.6.0, run
-   `pip3 uninstall -y setuptools`, which brings back Ubuntu's 59.6. PyTorch still works (tested).
+   `pip3 uninstall -y setuptools`, which brings back Ubuntu's 59.6. PyTorch still works when installed with `--no-deps` as above.
 3. Both are lost when the container is re-created. To make them permanent, they would have to go into
    indomitus-rover-core's Dockerfile (ask the rover team).
 
@@ -72,6 +88,7 @@ scripts/deploy_traversability.sh deploy --checkpoint path/to/model.ckpt   # copy
 scripts/deploy_traversability.sh check                                     # PyTorch/CUDA, checkpoint, topics
 scripts/deploy_traversability.sh run                                       # until Ctrl+C
 scripts/deploy_traversability.sh run checkpoint:=checkpoints/other.ckpt     # launch arguments are passed on
+scripts/deploy_traversability.sh run precision:=fp16                         # mixed precision on the GPU: faster, same checkpoint
 ```
 
 Before `run`, the rover needs `rover.launch.py` (odometry, TF) and the ZED in **record** mode, the mode the
