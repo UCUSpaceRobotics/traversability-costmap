@@ -3,7 +3,7 @@
 
 One row per 3 s window ending every 0.2 s on a uniform 100 Hz grid; RHE variants run the
 unchanged rhe_pipeline functions and are joined by nearest window end (<= 0.11 s).
-Terrain is NOT assigned here (analyse.py does it), so annotation edits need no rerun.
+Terrain is NOT assigned here (rule: PLAN.md §5, amendment 4), so annotation edits need no rerun.
 Usage: python experiments.py [--jobs 4]  -> windows/<bag>.csv, lags.csv
 """
 import argparse

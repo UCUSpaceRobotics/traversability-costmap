@@ -2,7 +2,7 @@
 results/label_experiments/windows/<bag>.csv, ZED odometry speed) and data/manifest.csv.
 Driving = ZED speed > 0.2 m/s (the label's own cut-off). Terrain: the manifest tag for single-terrain recordings,
 else the annotated segment containing the window time (results/label_experiments/terrain_segments.csv, the
-same rule as analyse.py amendment 4); time in no annotated segment is 'unannotated'."""
+same rule as results/label_experiments/PLAN.md §5, amendment 4); time in no annotated segment is 'unannotated'."""
 import numpy as np
 import pandas as pd
 
