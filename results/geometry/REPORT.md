@@ -33,3 +33,27 @@ obstacle.
 
 **Needed from the rover team:** ground clearance, wheel diameter, maximum climbable step and slope
 (spec or tested), wheelbase and track width (for the 30/50 cm neighbourhood sizes).
+
+## Step e: combination rule and its checks (fixed 2026-12-15 before running)
+
+Rover specs (from the rover team): climbs a 20 cm step and 50° uphill on firm ground.
+
+- Geometry only for cells within 3 m of the rover (distance of the cell centre from the rover origin);
+  beyond that the geometry is "no data".
+- Geometry cost = max(step cost, slope cost). Step cost is 0 below 8 cm and rises linearly to 1 at 20 cm.
+  Slope cost is 0 below 20° and rises linearly to 1 at 40° (margin for loose sand and side tilt; the
+  side-tilt limit is to be confirmed). Roughness is not used.
+- Final cost = max(learned cost, geometry cost); "no data" cells use the learned cost only.
+
+**Checks, computed from `results/evaluation/vib_cal_epoch2/path_points.csv`** (calibrated model, validation):
+
+1. **Floor check.** "Plain cinema floor cells" = path points annotated `ground` in the cinema validation
+   recording (20261019_160254), 0–3 m ahead, with geometry data. These are map cells the rover then
+   drove on and that the annotation calls plain floor. Pass if **under 0.5%** of them have geometry cost 1
+   (step ≥ 20 cm or slope ≥ 40°).
+2. **AUC check.** Stones-vs-ground AUC on path points 0–2 m ahead. Pass if the combined cost's AUC is
+   **≥ the learned model's AUC** on the same points. The learned model is queried at the speed actually
+   driven, as in the evaluation.
+
+If check 1 fails: clean the height map first (more frames, or drop cells seen only from far away), then
+re-run both checks unchanged.
