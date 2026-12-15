@@ -68,7 +68,8 @@ pip install -r requirements.txt          # preprocessing deps; install PyTorch s
 
 # 2. Data and pretrained weights
 python scripts/sync_data.py download          # see data/README.md for options
-scripts/download_weights.sh              # -> pretrained/wayfaster_best.ckpt
+scripts/download_weights.sh wayfaster/pretrained   # -> wayfaster/pretrained/wayfaster_best.ckpt
+(cd wayfaster && python run_pretrained.py)         # -> pretrained/wayfaster_weights_only.pt (tensors only)
 
 # 3. Convert one bag to a 6-frame inference clip
 python preprocessing/preprocess_wayfaster.py convert \
@@ -84,7 +85,7 @@ python scripts/infer_wayfaster.py \
   --input-npz wayfaster/prepared/20261019_152249_v0p5_clip0.npz --output-dir out/20261019_152249_v0p5
 ```
 
-`infer_wayfaster.py` expects weights-only checkpoint `wayfaster/pretrained/wayfaster_weights_only.pt` by default; pass `--checkpoint` to override. The TF policy is an explicit choice, see the preprocessing README before picking one.
+`infer_wayfaster.py` and fine-tuning load the weights-only file `wayfaster/pretrained/wayfaster_weights_only.pt` made in step 2; pass `--checkpoint` to override. The TF policy is an explicit choice, see the preprocessing README before picking one.
 
 
 ## Repository structure
@@ -143,5 +144,5 @@ All members agree with the above distribution.
 
 |  | License | Notes |
 | --- | --- | --- |
-| Code (this repo) | MIT — see [`LICENSE`](https://www.google.com/search?q=LICENSE&utm_source=gemini) | Free to reuse, including commercially |
+| Code (this repo) | MIT — see [`LICENSE`](LICENSE) | Free to reuse, including commercially |
 | Original WayFASTER repo | MIT — see [`wayfaster/LICENSE`](https://github.com/matval/wayfaster) | Free to reuse, including commercially |
