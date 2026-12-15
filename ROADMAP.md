@@ -21,13 +21,13 @@ Changes 1–3 are done (status 2026-12-15). The model now predicts one vibration
 - **Validation is not a fair test yet.** The validation bags come from the same sites and days as training, and they also picked the best epoch. Scores describe "new drives in seen places". A recording from a new location will become the real test set.
 - **Not covered by any label:** soft sand, which is smooth and flat yet is where a rover gets stuck. Needs motor current or slip on soft ground.
 
-Details: `results/label_experiments/REPORT.md`, `results/train_e8/REPORT.md` (branch `rhe-mu-only-labels`).
+Details: `results/label_experiments/REPORT.md`, `results/train_e8/REPORT.md`. Results of Changes 1–3: `results/train_vib/REPORT.md`, `results/evaluation/REPORT.md`, `results/geometry/REPORT.md`. Branch summary: `docs/branch_rhe-mu-only-labels.md`.
 
-**Next:** new recordings with obstacles taller than 8 cm, sand, and a new site to serve as the real test set.
+**Next:** new recordings with obstacles taller than 8 cm, sand, and a new site to serve as the real test set. Then Changes 4 and 5. Before that, two small fixes to the geometry layer (rover-body mask, side-tilt limit) and a hand measurement of today's camera mount.
 
 ## Plan at a glance
 
-Order: commit the current code, then Changes 1 and 3 together, then Change 2 once 1 and 3 are tested. Changes 4 and 5 come after a new recording campaign.
+Order (as agreed 2026-12-05): commit the current code, then Changes 1 and 3 together, then Change 2 once 1 and 3 are tested. Steps 0–3 are done; Changes 4 and 5 wait for a new recording campaign.
 
 Status values: Not started · In progress · Testing · Done
 
@@ -67,8 +67,8 @@ The model predicts how much the rover will shake in each cell at a given speed, 
 
 - [x] Both labels computed on existing recordings; the winner chosen by rules fixed in advance (spread of values, stones-vs-ground AUC).
 - [x] Model change and partial loading of pretrained weights (everything except the new head) tested on a few batches.
-- [ ] Full conversion and training run by Yagodanr from commands Claude Code hands over.
-- [ ] Results reported with the Change 3 baselines.
+- [x] Full conversion and training run by Yagodanr from commands Claude Code hands over (2026-12-14; retrained on calibrated data 2026-12-15).
+- [x] Results reported with the Change 3 baselines (`results/evaluation/REPORT.md`).
 
 **As built (step 1b).**
 
@@ -78,13 +78,13 @@ The model predicts how much the rover will shake in each cell at a given speed, 
 - Head: the pretrained 3×3 layer, then per cell [BEV features, 3-layer MLP of Fourier features of |v| and |ω|]
   → small MLP → sigmoid. m = 16, σ = 1. Loss: MSE (HDIF). Sampling: 2 rough : 1 smooth, where a sample is
   rough if its path's mean label is in the top quarter.
-- Converter flag `--vib-label`. Training config `wayfaster/configs/finetune_rover_vib.yaml`.
+- Converter flag `--vib-label`. Training config `wayfaster/configs/finetune_rover_vib_cal.yaml` (calibrated camera, 4 epochs; `finetune_rover_vib.yaml` is the first, uncalibrated run). Best checkpoint chosen by the vibration loss (`valid_trav_loss`).
 - Clips: cut only where `/rover/odom` is faulty (gap, speed spike, pose jump), no longer by RHE/μ validity.
   Slow stretches stay inside clips: the label is masked (no loss) at ≤ 0.2 m/s (`min_speed_mps`) or across
   an IMU gap, rather than cut. Samples with no labelled path point are skipped (about 1%). Gives 34% more
   sample-start time than the RHE clips (2,376 → 3,174 s); details in `results/label_experiments/REPORT.md` §7.
 - `train.py` resumes an interrupted run from the newest full `last-{epoch}.ckpt` of the same TAG.
-- `results/train_e8/evaluate.py` no longer runs on the new code; step 3 rewrites it.
+- `results/train_e8/evaluate.py` and `timing_test.py` no longer run on the new code (they need commit `fa6748c`); step 3 replaced them with `results/evaluation/evaluate.py`.
 
 **What a controller would need (not changed).** WayFASTER's MPC reads two maps (μ, ν) once per plan.
 With this head it would instead:
@@ -128,7 +128,7 @@ In Zhu et al., the hand-made rule (TNS) had lower error on one scene and slightl
 
 ## Change 2 — Geometry layer and worst-wins combination
 
-A geometry map computed from ZED depth, with no training, finds rocks on any site from day one. It is combined with the learned cost by taking the worse of the two. Scheduled after Changes 1 and 3 are tested.
+A geometry map computed from ZED depth, with no training, finds rocks on any site from day one. It is combined with the learned cost by taking the worse of the two. Done 2026-12-15, after Changes 1 and 3.
 
 **What changes**
 
@@ -142,23 +142,22 @@ A geometry map computed from ZED depth, with no training, finds rocks on any sit
 **Next (decided 2026-12-14).** The label checks showed that a single rock is smeared over 0.6–0.8 m
 of path at 0.5–0.8 m/s, and that the model's validation error (0.017) already sits inside the label's
 noise floor (0.014, CI 0.009–0.022). More training on this label cannot draw rocks; depth can. So
-Change 2 comes before the training tweaks (checkpoint by vibration loss, 3–4 epochs, confidence ranges).
+Change 2 comes before the training tweaks (checkpoint by vibration loss and 4 epochs: done 2026-12-15; confidence ranges: not started).
 
-1. Fix the camera height/tilt first. *In progress:* `scripts/calibrate_camera.py` (floor-plane fit vs
+1. *Done 2026-12-15:* Fix the camera height/tilt first. `scripts/calibrate_camera.py` (floor-plane fit vs
    hand measurement, 3 cm / 1°). The fit found cinema data tilted by **20°** (TF says 37° down, the
    floor says 17°) and park by 3–4°; heights 5–9 cm off (`results/camera_calibration/REPORT.md`).
    Mount test (surfaces, swap, slope-vs-heading): no single calibration levels both sites (3.6° apart,
    floor not raked), so the mount probably changed; per-session fits in `config/camera_calibration/`.
-   Next: full re-conversion to `rover_vib_cal` (one run per session), then retrain. The hand measurement
-   checks today's mount.
-*Done 2026-12-15:* calibrated data `rover_vib_cal`, model retrained (epoch 2), evaluation in
-   `results/evaluation/REPORT.md` (no clear change in scores; all within CIs).
+   Data re-converted to `rover_vib_cal` (one run per session), model retrained (epoch 2), evaluation in
+   `results/evaluation/REPORT.md` (no clear change in scores; all within CIs). The hand measurement is still
+   to do; it checks today's mount, not the recorded data.
 2. *Done (`scripts/geometry_layer.py`, tests):* Elevation map per 10 cm cell from the ZED depth of several frames (odometry-aligned), with a
    per-cell point count, so "no data" is explicit.
 3. *Done:* Per cell: step height, slope, roughness (Zhu et al. Sec. 2.3 eq. 2–4).
 4. *Done:* stones-vs-ground AUC step 0.71, roughness 0.73 (0.81 / 0.87 within 2 m); coverage 60%
-   (27% beyond 4 m). Threshold proposal in `results/geometry/REPORT.md`. Evaluate with `results/evaluation/evaluate.py` as a new "geometry" row (today's crude per-sample
-   step height reached stones-vs-ground AUC 0.62 and covered only 50% of path points).
+   (27% beyond 4 m). Threshold proposal in `results/geometry/REPORT.md`. The height map replaced the crude
+   per-sample "geometry" row in `results/evaluation/evaluate.py` (that one reached AUC 0.62, 50% coverage).
 5. *Done 2026-12-15 (checks fixed before running, both pass; `results/geometry/REPORT.md`):* Worst-wins combination with the learned cost. As decided: geometry only within 3 m, step cost 8→20 cm, slope cost 20→40°; cells without depth keep the learned cost (not a cautious cost). Open: the rover's own wheel shows up as an obstacle 0.5 m front-left.
 
 **Open items**
@@ -166,11 +165,11 @@ Change 2 comes before the training tweaks (checkpoint by vibration loss, 3–4 e
 - Rover-body mask: the rover's own wheel shows up in depth as an obstacle ~0.5 m front-left. Drop depth points
   inside the rover body (needs rover length, width and camera position) before the height map.
 - Side-tilt limit: the slope ramp (20° → 40°) has a margin for side tilt; the real limit is to be confirmed.
-- Cells without depth keep the learned cost (decided 2026-12-15), not a cautious cost.
+- Hand measurement of the camera mount (`results/camera_calibration/REPORT.md`, "Hand measurement").
 
 **Open questions**
 
-- Thresholds for "too steep" and "too high a step" for our rover's wheels and clearance.
+- Thresholds: set from the rover specs (step 8→20 cm, slope 20→40°); to be checked on obstacles taller than 8 cm, which current data lacks.
 - Whether the GPU elevation mapping code runs on the original Jetson Nano, or needs a simpler re-implementation.
 - Mount: per-session fits differ by 3.6° in tilt (cinema 16.9°, park 20.5°); treated as a mount change.
 
@@ -186,8 +185,8 @@ label vs costmap along the path. Validation bags double as the test set and shar
 | before (old fine-tune, E8 epoch 5) | `results/showcase/0_before_old_finetune.png` | Different scale (1 − safe speed): almost all green, rocks invisible; path correlation 0.23 / 0.06 / −0.06 |
 | 1 — vibration cost | `results/showcase/1_vibration_cost.png` | Rubble yellow–orange but no single rocks; leaves match the label (mean error 0.06); on smooth ground cost rises toward the walls. The red path climbing the walls in the camera image is the 20° calibration error |
 | 2a — camera calibration | `results/showcase/2a_camera_calibration.png` | Path now lies on the floor in every camera image (compare row 1). Mean abs. error along the path 0.13 / 0.11 / 0.04 (row 1: 0.15 / 0.19 / 0.06); rocks still not singled out |
-| 2e — combined | `results/showcase/2e_combined.png` | Combined map ≈ learned map: no false blocks on the floor, rocks here are below the 8 cm ramp start; one false spot from the rover's own wheel 0.5 m front-left |
 | 2 — geometry layer (b–d) | `results/showcase/2_geometry_layer.png` | Step / slope / roughness maps next to the costmap; rubble shows up within ~3 m, beyond that depth noise gives striped false steps; grey = no depth |
+| 2e — combined | `results/showcase/2e_combined.png` | Combined map ≈ learned map: no false blocks on the floor, rocks here are below the 8 cm ramp start; one false spot from the rover's own wheel 0.5 m front-left |
 
 ## Later — Changes 4 and 5
 
@@ -208,6 +207,7 @@ Newest first.
 
 | Date | Step | What happened |
 | --- | --- | --- |
+| 2026-12-15 | Review | Branch reviewed against `main` (`docs/branch_rhe-mu-only-labels.md`): code correct as read, 60 tests pass. Docs brought in line with the code (AGENTS, README, this file, preprocessing README with `--vib-label`); E8 scripts marked historical (need `fa6748c`). Open: a test for vibration-label timing. |
 | 2026-12-15 | Poster | 13 poster items in `results/poster/` (one script each, `make_all.sh`, README with sources): hero, terrains, dataset minutes, label timeline, big numbers, pipeline text, results table, AUC by distance, cost vs speed, progression, calibration, repeatability, failures. Ukrainian, 12.5 cm column, 14 pt, 300 dpi PNG + PDF. Accent colour is a placeholder until the faculty hex is known. Found: recording 20261119_135544 (tagged asphalt) has ~25 s of leaves/grass. |
 | 2026-12-15 | 1, 2, 3 | Changes 1, 3 and 2 marked Done (Change 1 at the label's noise ceiling; Change 2 with open items rover-body mask and side-tilt limit). Next: recordings with obstacles > 8 cm, sand, and a new-site test set. |
 | 2026-12-15 | 2e | Worst-wins combination with the rover specs (step 8→20 cm, slope 20→40°, geometry within 3 m). Checks fixed before running: floor cells at cost 1 0.06% (limit 0.5%), AUC within 2 m 0.9744 = learned. Geometry changes the cost on < 2% of points. The rover's own wheel shows as a false obstacle; needs a footprint filter. |

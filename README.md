@@ -5,7 +5,9 @@ Self-supervised terrain traversability prediction and ROS 2 Nav2 costmap generat
 
 ## Demo
 
+![Showcase: camera image, learned costmap, geometry layer and combined cost on three validation frames](results/showcase/2e_combined.png)
 
+Three fixed validation frames (rocks ahead, smooth floor, leaves): camera image with the driven path, the learned vibration cost at 0.5 m/s, the geometry layer, and the combined cost. More in [results/showcase/](results/showcase/).
 
 ## Team
 
@@ -19,7 +21,7 @@ Self-supervised terrain traversability prediction and ROS 2 Nav2 costmap generat
 
 ## Problem and motivation
 
-Autonomous off-road navigation typically relies on geometric occupancy grids, which fail to capture the physical properties of the terrain—visually flat sand might cause severe wheel slip, while safe, tall grass is often falsely flagged as an impassable obstacle.This project asks a practical question: can we predict terrain traversability (expected slip and chassis vibration) directly from RGB-D images using self-supervised learning? Developed for the Indomitus rover to compete in the European Rover Challenge (ERC), the model learns from the rover's own IMU and odometry data, eliminating the need for manual labeling. The end goal is to generate a dynamic 2-channel costmap that integrates seamlessly into the ROS 2 Nav2 stack, allowing the rover to proactively avoid treacherous terrain and minimizing the need for manual operator intervention.
+Autonomous off-road navigation typically relies on geometric occupancy grids, which fail to capture the physical properties of the terrain—visually flat sand might cause severe wheel slip, while safe, tall grass is often falsely flagged as an impassable obstacle.This project asks a practical question: can we predict terrain traversability (how much the rover will shake at a given speed) directly from RGB-D images using self-supervised learning? Developed for the Indomitus rover to compete in the European Rover Challenge (ERC), the model learns from the rover's own IMU and odometry data, eliminating the need for manual labeling. The end goal is a costmap that integrates into the ROS 2 Nav2 stack, allowing the rover to proactively avoid treacherous terrain and minimizing the need for manual operator intervention.
 
 
 
@@ -33,7 +35,7 @@ The dataset is a set of ROS 2 bags (`.mcap`) recorded by teleoperating the Indom
 - wheel joint states
 - velocity commands
 
-The camera images are the model input. The IMU and odometry provide the self-supervised labels (slip and vibration).
+The camera images are the model input. The IMU provides the self-supervised label (vibration); odometry places it on the driven path. Slip labels from odometry were tested first and carried no signal on our terrain ([label experiments](results/label_experiments/REPORT.md)).
 
 The bags are hosted on Hugging Face at [ucu-space-robotics/traversability-costmap](https://huggingface.co/datasets/ucu-space-robotics/traversability-costmap). [data/manifest.csv](data/manifest.csv) lists each bag and its train/val split. See [data/README.md](data/README.md) for how to download the data, the directory layout, bag naming, and how to generate per-bag quality reports.
 
@@ -55,6 +57,17 @@ Details of the preprocessing CLI are in [preprocessing/PREPROCESS_WAYFASTER_READ
 
 
 ## Results
+
+Validation = two whole held-out recordings (cinema: ground and stones; park: leaves and grass). They share sites with training, so every score means "new drives in seen places"; a recording from a new site is still needed for a real test.
+
+| What | Result | Meaning |
+|---|---|---|
+| Error vs label, all terrains (mean squared) | model **0.0156**; speed-only guess 0.029; constant guess 0.107 | Lower is better. The label's own noise floor is 0.014, so the model is about as good as this label allows |
+| Stones vs ground AUC | model **0.915**; the label itself 0.913 | 0.5 = random, 1 = perfect separation |
+| Within one terrain | ground: model 0.0133 vs speed-only 0.0120; stones: model 0.0186 vs constant 0.0177 | No better than simple guesses inside a terrain: the model learned "rubble vs smooth", not finer differences |
+| Geometry layer, stones vs ground AUC | 0.71–0.73 (0.81–0.87 within 2 m), 60% coverage | No learning; changes the combined cost on < 2% of points |
+
+The published model is [ucu-space-robotics/traversability-costmap-model](https://huggingface.co/ucu-space-robotics/traversability-costmap-model) (`wayfaster_vib_cal_epoch2.pt`, calibrated camera). Known limits: single rocks are smeared over 0.6–0.8 m of path, soft sand is not covered by any label, and the rover's own wheel shows up as an obstacle in the geometry layer.
 
 Plan, status and a dated progress log: [ROADMAP.md](ROADMAP.md). Main reports: [label experiments](results/label_experiments/REPORT.md), [vibration-cost training](results/train_vib/REPORT.md), [evaluation vs baselines](results/evaluation/REPORT.md), [camera calibration](results/camera_calibration/REPORT.md), [geometry layer](results/geometry/REPORT.md). Validation recordings share sites with training, so scores mean "new drives in seen places".
 
@@ -79,9 +92,18 @@ python preprocessing/preprocess_wayfaster.py make-npz \
   --config wayfaster/configs/temporal_model.yaml --index 0 \
   --output wayfaster/prepared/20261019_152249_v0p5_clip0.npz
 
-# 4. Predict
+# 4. Predict with the original pretrained WayFASTER (μ, ν outputs)
 python scripts/infer_wayfaster.py \
   --input-npz wayfaster/prepared/20261019_152249_v0p5_clip0.npz --output-dir out/20261019_152249_v0p5
+```
+
+Train and inspect our vibration-cost model (GPU; the conversion command per session is in the comments of the config and in the [preprocessing README](preprocessing/PREPROCESS_WAYFASTER_README.md)):
+
+```bash
+cd wayfaster
+python wayfaster/train.py --cfg_file configs/finetune_rover_vib_cal.yaml           # checkpoints/<TAG>/
+python ../results/evaluation/evaluate.py --cfg configs/finetune_rover_vib_cal.yaml --weights <ckpt> --name <name>
+python ../results/showcase/showcase.py <name> --cfg configs/finetune_rover_vib_cal.yaml --weights <ckpt>
 ```
 
 `infer_wayfaster.py` expects weights-only checkpoint `wayfaster/pretrained/wayfaster_weights_only.pt` by default; pass `--checkpoint` to override. The TF policy is an explicit choice, see the preprocessing README before picking one.
@@ -90,13 +112,16 @@ python scripts/infer_wayfaster.py \
 ## Repository structure
 
 ```text
-config/          rover recording config
+config/          recording config, vibration-label constants, per-session camera calibration
 data/            manifest, data docs, raw bag metadata (.mcap files are git-ignored)
-preprocessing/   MCAP -> WayFASTER converter, RHE label pipeline
-scripts/         data/weights download, bag recording, bag reports, inference
-tests/           unit tests for preprocessing and RHE
-wayfaster/       vendored WayFASTER model, training code and configs
-ai-context/      notes for AI assistants working on the repo
+docs/            branch summaries and PR reviews
+preprocessing/   MCAP -> WayFASTER converter; labels: vibration cost, RHE (mu, nu), E8 (exploratory)
+results/         one folder per experiment: script(s), REPORT.md, small outputs; poster figures
+scripts/         data/weights download, recording, bag reports, inference, camera calibration, geometry layer
+tests/           unit tests (preprocessing, labels, calibration, geometry layer)
+wayfaster/       vendored WayFASTER with our speed-conditioned cost head, training code and configs
+ROADMAP.md       plan, status and progress log
+AGENTS.md        guidance for coding agents
 ```
 
 
@@ -105,14 +130,14 @@ ai-context/      notes for AI assistants working on the repo
 - Dependencies are pinned in [requirements.txt](requirements.txt); the PyTorch build (CUDA or ROCm) is installed separately.
 - Data is versioned on Hugging Face, with the train/val split fixed in [data/manifest.csv](data/manifest.csv). Splits are per recording, never per clip.
 - The converter never overwrites outputs and fails instead of fabricating missing data, so use a new output directory per experiment.
-- Training seeds and final fine-tuning configs: _TBD_.
+- Training: seed 42 (`SEED` in `wayfaster/wayfaster/train/train_configs.py`); fine-tuning configs in [wayfaster/configs/](wayfaster/configs/) (`finetune_rover_vib_cal.yaml` is the current one). Vibration-label constants are fixed in [config/vibration_cost.yaml](config/vibration_cost.yaml).
+- Each `results/*/REPORT.md` gives the command that produced it and how to regenerate outputs too large for git.
 
 
 ## Development
 
 ```bash
-pip install pytest
-pytest tests/
+python -m unittest discover -s tests   # ~1 s, no data needed
 ```
 
 Per-bag quality reports: `python scripts/generate_bags_report.py` (output in the git-ignored `reports/`). Work happens on feature branches merged through pull requests.
@@ -142,5 +167,5 @@ All members agree with the above distribution.
 
 |  | License | Notes |
 | --- | --- | --- |
-| Code (this repo) | MIT — see [`LICENSE`](https://www.google.com/search?q=LICENSE&utm_source=gemini) | Free to reuse, including commercially |
+| Code (this repo) | MIT — see [`LICENSE`](LICENSE) | Free to reuse, including commercially |
 | Original WayFASTER repo | MIT — see [`wayfaster/LICENSE`](https://github.com/matval/wayfaster) | Free to reuse, including commercially |
