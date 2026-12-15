@@ -32,7 +32,7 @@ WayFASTER's controller reads channel 1 as μ; switching to a vibration cost or s
 Both aim at generalizing to new places and wait for the new recording campaign.
 
 **Label option: average across passes instead of in time.** The cinema drives pass the same places many
-times (3,780 repeat pairs within 0.15 m, `results/label_checks`). Averaging the vibration label over passes
+times (3,780 repeat pairs within 0.15 m, label checks at tag `archive/experiments`). Averaging the vibration label over passes
 at the same map cell would cut its noise (pass-to-pass correlation only 0.62) without the 1 s time window that
 smears a rock over 0.6–0.8 m. Needs good odometry (ZED drifts) and works only where the rover repeated its path.
 

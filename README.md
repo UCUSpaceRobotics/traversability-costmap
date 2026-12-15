@@ -5,6 +5,7 @@ Self-supervised terrain traversability prediction and ROS 2 Nav2 costmap generat
 
 ## Demo
 
+![Camera frame with driven path, and the predicted top-down cost map](docs/images/showcase.png)
 
 
 ## Team
@@ -46,8 +47,8 @@ Pipeline:
 
 1. **Record** ROS 2 bags on the rover ([scripts/record_bag.sh](scripts/record_bag.sh), [config/recording.yaml](config/recording.yaml)).
 2. **Preprocess** the bags ([preprocessing/](preprocessing/)): synchronize images with odometry, resolve the TF chain, and export WayFASTER-style `rosbags.csv` / `images.csv` / `states.csv` plus per-clip `.npz` tensors.
-3. **Self-supervised labels**: receding horizon estimation (RHE, as in WayFASTER) compares commanded motion (`/rover/cmd_vel`) with measured odometry over 3-second windows to estimate per-window slip factors (`mu`, `nu`), giving labels without manual annotation. See [RHE setup and limitations](preprocessing/src/labels/RHE_SETUP_AND_VALIDATION.md). These labels are experimental and still need physical validation.
-4. **Inference / fine-tuning**: run the pretrained WayFASTER checkpoint with [scripts/infer_wayfaster.py](scripts/infer_wayfaster.py), then fine-tune on rover data.
+3. **Self-supervised labels** (`--vib-label`): the vibration cost, log band power of the IMU's vertical acceleration at the driven speed ([preprocessing/src/labels/vibration_cost.py](preprocessing/src/labels/vibration_cost.py)), on clips of clean odometry. No manual annotation. Earlier slip labels (RHE) were dropped; see [docs/history.md](docs/history.md).
+4. **Inference / fine-tuning**: run the pretrained WayFASTER checkpoint with [scripts/infer_wayfaster.py](scripts/infer_wayfaster.py); fine-tune with [wayfaster/configs/finetune_rover_vib_cal.yaml](wayfaster/configs/finetune_rover_vib_cal.yaml) (conversion and training commands in its header); compare with baselines with [scripts/evaluate.py](scripts/evaluate.py).
 5. **Costmap**: publish the predicted map as a 2-channel ROS 2 Nav2 costmap layer (planned, not implemented yet).
 
 Details of the preprocessing CLI are in [preprocessing/PREPROCESS_WAYFASTER_README.md](preprocessing/PREPROCESS_WAYFASTER_README.md).
@@ -55,6 +56,7 @@ Details of the preprocessing CLI are in [preprocessing/PREPROCESS_WAYFASTER_READ
 
 ## Results
 
+Summary with all numbers and what they mean: [docs/results.md](docs/results.md). Model card: [docs/model_card.md](docs/model_card.md).
 
 
 ## Quick start
@@ -88,13 +90,14 @@ python scripts/infer_wayfaster.py \
 ## Repository structure
 
 ```text
-config/          rover recording config
-data/            manifest, data docs, raw bag metadata (.mcap files are git-ignored)
-preprocessing/   MCAP -> WayFASTER converter, RHE label pipeline
-scripts/         data/weights download, bag recording, bag reports, inference
-tests/           unit tests for preprocessing and RHE
+config/          rover recording config, vibration-label constants, per-session camera calibration
+data/            manifest, terrain annotations, data docs, raw bag metadata (.mcap files are git-ignored)
+preprocessing/   MCAP -> WayFASTER converter, vibration label, clip cutting
+scripts/         data/weights download, bag recording, bag reports, inference, evaluation, geometry layer
+tests/           unit tests for preprocessing and labels
 wayfaster/       vendored WayFASTER model, training code and configs
-ai-context/      notes for AI assistants working on the repo
+docs/            results summary, model card, history of experiments
+results/         generated outputs (git-ignored)
 ```
 
 

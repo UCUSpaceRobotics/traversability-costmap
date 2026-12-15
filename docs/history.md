@@ -1,5 +1,7 @@
 # History (archived from ROADMAP.md on 2026-12-15; not instructions)
 
+Paths under `results/`, `rhe_pipeline.py`, `e8_vibration.py` and the old configs refer to git tag `archive/experiments`.
+
 Started 2026-12-05 · owner: Yagodanr
 
 > **This file is the single source of truth for the plan.** Whoever finishes a step (person or Claude Code) updates the Status column in "Plan at a glance" and adds a row at the top of "Progress log" in the same commit as the work. Keep entries short and in plain language.

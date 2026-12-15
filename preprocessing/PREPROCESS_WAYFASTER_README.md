@@ -3,9 +3,9 @@
 A standalone CLI that prepares your UCU rover ROS2 `.mcap` recordings for:
 
 1. **Pretrained inference**: RGB-D sequence, K, camera poses, depth-derived voxel cloud → `input.npz`.
-2. **Fine-tuning**: original WayFASTER `rosbags.csv`, `images.csv`, `states.csv` layout with supplied labels or experimental odometry-based `--rhe` labels.
+2. **Fine-tuning**: original WayFASTER `rosbags.csv`, `images.csv`, `states.csv` layout, with the vibration-cost label (`--vib-label`).
 
-The converter does **not fabricate** traversability training targets. Without supplied labels or `--rhe`, it writes `states_unlabeled.csv`. RHE exports only continuous, fully labeled clips with six-image context and a complete `--future-seconds` trajectory (default 15 s for `--rhe`). See [RHE setup and limitations](src/labels/RHE_SETUP_AND_VALIDATION.md); experimental labels still require physical validation.
+The converter does **not fabricate** training targets. Without `--vib-label` it writes `states_unlabeled.csv` (inference only). With it, only clean-odometry clips with six-image context and a complete `--future-seconds` trajectory are exported.
 
 ## Prerequisites
 
@@ -103,7 +103,7 @@ Positions, all six twist components, and quaternions must be finite. Quaternions
 
 Position/velocity are linearly interpolated and orientation uses SLERP at the RGB timestamp. Image-time states are inserted alongside measured odometry in the exported state CSV so the original loader can use the same poses. WayFASTER's final-frame yaw-aligned planar reference convention is retained, including its handling of vertical translation and Euler angles; this is not a new general 6-DoF model.
 
-The exported `action` remains measured odometry `linear.x/angular.z`, **not commands**. Integrity checks do not establish fused-odometry independence from wheel measurements. RHE reads commands separately and masks anomalous measurements/intervals rather than repairing odometry.
+The exported `action` remains measured odometry `linear.x/angular.z`, **not commands**. Integrity checks do not establish fused-odometry independence from wheel measurements. Clip cutting (`--vib-label`) drops anomalous measurements/intervals rather than repairing odometry.
 
 ### Safe publication and reruns
 
@@ -162,92 +162,36 @@ publish partial results.
 
 This path does not require `states.csv`, because it bypasses the original training-oriented dataset loader. It runs the selected checkpoint without fine-tuning on rover labels.
 
-## Step 4 — Make a trainable dataset (requires labels)
+## Step 4 — Make a trainable dataset (`--vib-label`)
 
-To estimate labels from recorded commands and fused odometry using the paper-inspired
-reduced RHE, use the existing converter with `--rhe` instead of `--labels-dir`:
+`--vib-label` cuts each recording into clips of clean odometry (no gap, timestamp fault, speed/yaw-rate
+spike or pose jump; limits `--rhe-max-*`) at least `--future-seconds` long (default 15 s), and writes one
+label channel per pose: the vibration cost (log band power of vertical IMU acceleration, constants in
+`config/vibration_cost.yaml`). The label is NaN (no loss) below `min_speed_mps` or across an IMU gap.
+Clips without six images before their future cutoff are skipped. Diagnostics go to `<output>/clips/<bag>/summary.json`,
+also when no clip survives. Add `--require-labels` to make that an error.
 
-```bash
-python preprocessing/preprocess_wayfaster.py convert \
-  --input data/raw/2026-10-19_ucu-cinema/20261019_152249_v0p5 \
-  --output /tmp/opencode/rover-rhe \
-  --split train --rhe --future-seconds 15 --tf-policy prefer-dynamic
-```
-
-Use a new output directory. Diagnostics are saved even when no clip survives the
-strict coverage requirement. Add `--require-labels` to make zero exported clips an
-error. A window is labelled when mu is numerically identifiable from measurements;
-nu stays NaN where turning is unobservable and is masked in the loss; priors do not establish observability. Do not fill
-unknown coefficients or relax anomaly checks just to create training data. See the
-[RHE guide](src/labels/RHE_SETUP_AND_VALIDATION.md) for masks, defaults and caveats.
-
-Alternatively, supply externally generated, validated labels as follows.
-
-For every recording, prepare a separate label file:
-
-```text
-my_labels/
-├── 20261019_152249_v0p5.csv
-└── 20261019_153122_v0p5.csv
-```
-
-Each file needs **timestamp,mu,nu**:
-
-```csv
-timestamp,mu,nu
-1790000000.0,0.6,0.8
-1790000000.1,0.5,0.7
-```
-
-Those two rows are illustrative only. They are **not measured traversability labels**. The values must correspond to your selected method of turning rover motion, slip and vibration into meaningful μ and ν targets in `[0,1]`.
-
-`--labels-dir` expects a label CSV per bag (basename `<bagname>.csv`). All odometry timestamps must be covered by nearby labels; the default interpolation tolerance is 0.11 s (`--max-label-gap`). Without matching supervision, the converter will not create a trainable `states.csv`.
-
-Use the original `data/manifest.csv` from the *UCU GitHub repository* to respect recording-level train/validation splits. It is **not present in the Hugging Face raw data download**.
+The splits come from `data/manifest.csv` (whole recordings; never split one recording between train and val).
+Per session `s`, with its camera calibration:
 
 ```bash
-curl -fL -o data/manifest.csv \
-  https://raw.githubusercontent.com/UCUSpaceRobotics/traversability-costmap/main/data/manifest.csv
+python preprocessing/preprocess_wayfaster.py convert --input data/raw/$s \
+  --output wayfaster/dataset/rover_vib_cal --manifest data/manifest.csv --vib-label \
+  --cam2base-json config/camera_calibration/$s.json
 ```
 
-**Currently, the 2026-10-19 manifest marks its usable bags as train and the test bag as excluded.** Before evaluating, reserve at least one entire recording as `val` in a copy of the manifest, or deliberately convert that recording separately into `val`. Avoid splitting overlapping frames from a single recording between train and validation.
-
-```bash
-python preprocessing/preprocess_wayfaster.py convert \
-  --input data/raw/2026-10-19_ucu-cinema \
-  --output wayfaster/dataset/rover \
-  --manifest data/manifest.csv \
-  --labels-dir my_labels \
-  --require-labels \
-  --tf-policy prefer-dynamic \
-  --future-seconds 30
-```
-
-`--future-seconds 30` is tied to the original config's `HORIZON: 300` and `DT: 0.1` (30 seconds of future trajectory). If you change those training settings, adjust this accordingly.
-
-The script creates a `states.csv` only for recordings with valid labels, and includes only those recordings in `<split>/rosbags.csv`.
-
-Then point the WayFASTER config or runner at the dataset roots:
-
-```text
-wayfaster/dataset/rover/train/
-wayfaster/dataset/rover/val/
-```
-
-Example training command using the earlier runner (after you have at least one labelled bag in each split):
+`--future-seconds 15` matches `HORIZON: 150` × `DT: 0.1` in the training config; change both together.
+Only clips go into `<split>/rosbags.csv`. Then train (one GPU job at a time):
 
 ```bash
 cd wayfaster
-ROCR_VISIBLE_DEVICES=0 python wayfaster_runner.py finetune \
-  --train-data dataset/rover/train \
-  --valid-data dataset/rover/val \
-  --epochs 1 --batch-size 1 --limit-train-batches 5 --limit-val-batches 2
+python wayfaster/train.py --cfg_file configs/finetune_rover_vib_cal.yaml
 ```
 
 ## Important limitations
 
 - **Validation:** Run `python -m unittest discover -s tests -v`. Small real-bag exports and reference-loader comparisons have also been exercised; this does not validate physical calibration, all recordings, or navigation performance.
 - **TF:** The authority choice remains an experimental calibration decision. It is recorded along with the chosen chain and source discrepancies. Do not use old static-only results as if they were corrected.
-- **Labels:** The source data contains IMU/wheel/ZED information but not a validated WayFASTER μ/ν label mapping. No provisional values are silently inserted.
+- **Labels:** The vibration cost measures shaking at the driven speed, not slip or traction. No provisional values are silently inserted.
 - **Timing:** Camera/odometry are matched by header times. Bad clock offsets or large sensor gaps require inspection before training.
-- **Model behavior:** Successful shape checks do not prove calibration, physical meaning, or accuracy. Compare predictions to known terrain and validate the μ/ν interpretation before fine-tuning.
+- **Model behavior:** Successful shape checks do not prove calibration, physical meaning, or accuracy. Compare predictions to known terrain (`scripts/evaluate.py`).
