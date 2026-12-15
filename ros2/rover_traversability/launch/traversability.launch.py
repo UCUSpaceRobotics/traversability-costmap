@@ -9,6 +9,7 @@ a launch that already pushed it includes this with rover_namespace:=''.
     ros2 launch rover_traversability traversability.launch.py
     ros2 launch rover_traversability traversability.launch.py checkpoint:=checkpoints/other.ckpt
     ros2 launch rover_traversability traversability.launch.py precision:=fp16   # mixed precision on the GPU: faster
+    ros2 launch rover_traversability traversability.launch.py max_frame_gap:=1.0 pixel_step:=2   # fewer restarts, lighter
     ros2 launch rover_traversability traversability.launch.py compare_checkpoint:=checkpoints/compare.ckpt   # two models
     ros2 launch rover_traversability traversability.launch.py params_file:=/path/to/my.yaml
     ros2 launch rover_traversability traversability.launch.py replay:=true   # recorded bag, see README.md
@@ -22,13 +23,16 @@ from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node, PushRosNamespace
 
 # Launch arguments that override the parameter of the same name when not empty.
-OVERRIDES = ('repo_root', 'checkpoint', 'compare_checkpoint', 'device', 'precision')
+OVERRIDES = ('repo_root', 'checkpoint', 'compare_checkpoint', 'device', 'precision',
+             'max_frame_gap', 'pixel_step', 'max_rate_hz')
+NUMBERS = ('max_frame_gap', 'pixel_step', 'max_rate_hz')   # given as text, passed to the node as numbers
 
 
 def _nodes(context):
     parameters = [LaunchConfiguration('params_file').perform(context)]
     overrides = {name: LaunchConfiguration(name).perform(context) for name in OVERRIDES}
-    parameters.append({k: v for k, v in overrides.items() if v})
+    parameters.append({k: (float(v) if k in NUMBERS and k != 'pixel_step' else int(v) if k == 'pixel_step' else v)
+                       for k, v in overrides.items() if v})
     if LaunchConfiguration('replay').perform(context) == 'true':
         # A recorded bag has only the compressed images, and its time comes from `ros2 bag play --clock`.
         parameters.append({'input_compressed': True, 'use_sim_time': True})
