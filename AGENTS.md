@@ -1,9 +1,14 @@
 # Repository guidance
 
 ## What this is
-A WayFASTER fine-tune that predicts a top-down traversability costmap for the UCU Space Robotics rover from ZED 2i RGB-D.
-Label: IMU vibration cost at the driven speed. A depth-based geometry layer is combined with it ("worse of the two").
+AI Traversability Costmap: a UCU "Artificial Intelligence" course project (2026) for the Indomitus Mars rover (UCU Space Robotics, European Rover Challenge). A WayFASTER fine-tune predicts a top-down (bird's-eye-view) traversability costmap in front of the rover from ZED 2i RGB-D, meant for a custom Nav2 costmap plugin. Self-supervised, no manual labeling: the label comes from proprioception recorded while driving, here the IMU vibration cost at the driven speed (slip labels were tried and dropped). A depth-based geometry layer is combined with it ("worse of the two"). The model runs on the rover's Jetson Orin Nano 8 GB (Ubuntu 22.04, ROS 2 Humble, in Docker). 
+
 Status and open items: `ROADMAP.md`. Results: `docs/results.md`. History of earlier experiments: `docs/history.md`.
+
+## Repos
+- This repo (AI part): github.com/UCUSpaceRobotics/traversability-costmap
+- Rover stack: github.com/UCUSpaceRobotics/indomitus-rover-core.
+Packages that matter here: `rover_sensors` (ZED 2i launch/configs), `rover_localization` (EKF, `tilt_broadcaster_node`), `rover_controller`(`odometry_controller` -> `/wheels/odom`), `rover_bringup` (`rover.launch.py`, controllers, twist_mux), `rover_costmap_plugins`. TF ownership rules: `docs/software/tf_ownership.md` in the rover repo; the ZED node must not publish odom/map TF. You may read also other packages if you need them.
 
 ## Live code (read only what the task needs)
 - `preprocessing/preprocess_wayfaster.py` + `preprocessing/src/`: ROS 2 bags → WayFASTER dataset (images, `states.csv`).
