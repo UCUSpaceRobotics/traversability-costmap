@@ -1,0 +1,10 @@
+site,terrain,train,val
+cinema,ground,23.7,2.95
+cinema,stones,3.93,1.07
+cinema,other,1.09,0.0
+cinema,unannotated,4.93,0.67
+park,leaves,26.86,2.01
+park,asphalt,12.31,0.0
+park,grass,3.84,0.3
+park,other,1.4,0.0
+park,unannotated,4.4,0.07
