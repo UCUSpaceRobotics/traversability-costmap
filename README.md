@@ -58,6 +58,8 @@ Details of the preprocessing CLI are in [preprocessing/PREPROCESS_WAYFASTER_READ
 
 Summary with all numbers and what they mean: [docs/results.md](docs/results.md). Model card: [docs/model_card.md](docs/model_card.md).
 
+Trained model on Hugging Face: [ucu-space-robotics/traversability-costmap-model](https://huggingface.co/ucu-space-robotics/traversability-costmap-model) (use `wayfaster_vib_cal_epoch2.pt` with [wayfaster/configs/finetune_rover_vib_cal.yaml](wayfaster/configs/finetune_rover_vib_cal.yaml)).
+
 
 ## Quick start
 
