@@ -7,6 +7,7 @@ import os
 import pickle
 import sys
 import types
+import warnings
 
 import numpy as np
 import torch
@@ -37,6 +38,20 @@ def add_repo_to_path(repo_root):
             raise FileNotFoundError(f'{path} not found: set repo_root to the traversability-costmap checkout')
         if path not in sys.path:
             sys.path.insert(0, path)
+
+
+def use_cpu_inverse_if_needed(device):
+    """torch.inverse on the GPU needs cuSOLVER symbols that the Jetson CUDA 12.6.0 install lacks (PyTorch 2.9+
+    for JetPack 6 fails with 'undefined symbol cusolverDnXsyevBatched_bufferSize'). The model inverts only
+    a few 3x3 rotations per window, so on such a machine torch.inverse runs on the CPU. Elsewhere nothing changes."""
+    try:
+        torch.inverse(torch.eye(3, device=device))
+        return False
+    except RuntimeError:
+        inverse = torch.inverse
+        torch.inverse = lambda x: inverse(x.cpu()).to(x.device) if x.is_cuda else inverse(x)
+        warnings.warn('GPU torch.inverse is unavailable (old cuSOLVER): inverting on the CPU')
+        return True
 
 
 class Model:
@@ -78,6 +93,8 @@ class Model:
                            predict_depth=cfg['PREDICT_DEPTH'], fuse_pcloud=cfg['FUSE_PCLOUD'], **extra)
         self.net.load_state_dict(weights, strict=True)
         self.device = torch.device(device)
+        if self.device.type == 'cuda':
+            use_cpu_inverse_if_needed(self.device)
         self.net.to(self.device).eval()
         self.bounds = cfg['GRID_BOUNDS']
         self.input_size = tuple(cfg['INPUT_SIZE'])   # (width, height)
