@@ -4,7 +4,8 @@
 Run from wayfaster/:  <venv>/bin/python ../results/showcase/showcase.py <step> [--weights W] [--cfg C]
 (--cfg = the model's training config, so it sees the validation data converted the way it was trained)
 Writes results/showcase/<step>.png. Per frame: camera image with the driven path | top-down costmap with the
-path coloured by the measured label | label and map value along the path.
+path coloured by the measured label | label and map value along the path | geometry layer: step height, slope,
+roughness (scripts/geometry_layer.py; grey = no depth).
 Speed-conditioned models are shown at 0.5 m/s; older models as 1 - their first output channel (safe speed / μ).
 Validation bags double as the test set and share sites with training.
 """
@@ -19,7 +20,9 @@ import torch
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, 'wayfaster')
 sys.path.insert(0, str(HERE.parent / 'train_vib'))
+sys.path.insert(0, str(HERE.parents[1] / 'scripts'))
 from compare_frame import at_path, load  # noqa: E402
+from geometry_layer import features, height_map, sample_points  # noqa: E402
 from train.dataloader import Dataset  # noqa: E402
 from train.train_configs import get_cfg  # noqa: E402
 
@@ -28,6 +31,7 @@ FRAMES = {'rocks 2-4 m ahead (cinema)': 1329,
           'smooth ground (cinema)': 119,
           'leaves (park)': 2700}
 SPEED = 0.5
+GEO = [('step height (m)', 0, .2), ('slope (deg)', 0, 30), ('roughness (m)', 0, .05)]  # colour ranges
 
 
 def main():
@@ -46,7 +50,7 @@ def main():
     net = load(a.weights, vib, c.MODEL)
     b = c.MODEL.GRID_BOUNDS
     ext = (b['ybound'][1], b['ybound'][0], b['xbound'][0], b['xbound'][1])  # left = +y, up = +x (ahead)
-    fig, axes = plt.subplots(len(FRAMES), 3, figsize=(17, 5 * len(FRAMES)), gridspec_kw=dict(width_ratios=[1.6, 1, 1.1]))
+    fig, axes = plt.subplots(len(FRAMES), 6, figsize=(29, 5 * len(FRAMES)), gridspec_kw=dict(width_ratios=[1.6, 1, 1.1, 1, 1, 1]))
     for row, (title, raw) in zip(axes, FRAMES.items()):
         idx = int(np.searchsorted(ds.keep, raw))
         assert ds.keep[idx] == raw, f'sample {raw} has no labelled path point'
@@ -94,7 +98,18 @@ def main():
         ax.set_title(f'along the path: correlation {r:.2f}, mean abs. error {np.nanmean(abs(pred - lab)):.2f}', fontsize=10)
         ax.grid(alpha=.3)
         ax.legend(fontsize=8, loc='upper right')
-    fig.colorbar(im, ax=axes, orientation='horizontal', fraction=.02, pad=.04, label='cost: 0 = smooth (green), 1 = rough (red)')
+
+        # Geometry layer (no learning): height map of the sample's depth frames; grey = no data.
+        h, _ = height_map(sample_points(ds, rb, raw - ds.bag_sizes[bi]), b, m.shape)
+        for ax, g, (name, lo, hi) in zip(row[3:], features(h), GEO):
+            ax.set_facecolor('#bbbbbb')
+            gi = ax.imshow(g, extent=ext, vmin=lo, vmax=hi, cmap='magma_r', origin='upper')
+            ax.plot(st[:, 1], st[:, 0], color='#257de0', lw=1.5)
+            ax.plot(0, 0, marker='^', color='k', ms=8)
+            ax.set(xlim=(4, -4), ylim=(-1, 8), xlabel='left ← y (m) → right')
+            ax.set_title(f'geometry: {name}; grey = no depth', fontsize=10)
+            fig.colorbar(gi, ax=ax, fraction=.046, pad=.02)
+    fig.colorbar(im, ax=axes[:, :3], orientation='horizontal', fraction=.02, pad=.04, label='cost: 0 = smooth (green), 1 = rough (red)')
     fig.suptitle(f'{a.step}   ({a.weights})\nPath dots = measured vibration label. '
                  'Validation bags double as the test set and share sites with training.', x=.01, ha='left', fontsize=11)
     fig.savefig(HERE / f'{a.step}.png', dpi=80, bbox_inches='tight')

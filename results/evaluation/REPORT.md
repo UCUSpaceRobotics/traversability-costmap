@@ -68,3 +68,49 @@ Label noise floor (`results/label_checks`): **0.014** (0.009–0.022). No model 
   offset. It is not yet the elevation map Change 2 plans, so it does not show what geometry can do.
 
 Not in git: `vib_epoch3/path_points.csv` (70 MB; rewritten by the command above).
+
+## 2026-12-15: calibrated camera (epoch 2) vs uncalibrated (epoch 3), and the new geometry layer
+
+`vib_cal_epoch2/`: the same model retrained on data with per-session camera calibration
+(`configs/finetune_rover_vib_cal.yaml`), epoch 2 (lowest validation vibration loss, 0.0151).
+**Validation bags double as the test set and share sites with training**, and epoch 2 was chosen on
+them, so these numbers are slightly optimistic. Command (from `wayfaster/`, ~14 min):
+`python ../results/evaluation/evaluate.py --weights 'checkpoints/finetune_rover_vib_cal/checkpoint_epoch=2-valid_trav_loss=0.0151.ckpt' --cfg configs/finetune_rover_vib_cal.yaml --name vib_cal_epoch2`
+
+**Error vs label** (mean squared, lower = better; noise floor of the label 0.014):
+
+| terrain | uncalibrated | calibrated (95% CI) | speed only | constant |
+|---|---|---|---|---|
+| all | 0.0166 | **0.0156** (0.0137–0.0176) | 0.029 | 0.107 |
+| ground | 0.0145 | 0.0133 (0.0115–0.0158) | **0.0120** | 0.089 |
+| stones | **0.0169** | 0.0186 (0.0132–0.0262) | 0.060 | 0.0177 |
+| leaves | 0.0186 | **0.0163** (0.0135–0.0195) | 0.036 | 0.198 |
+| grass (few points) | 0.0170 | **0.0081** | 0.089 | 0.322 |
+
+**Ranking within a terrain** (Spearman with the label; 0 = no relation, 1 = same order):
+uncalibrated → calibrated: ground 0.21 → 0.25, stones 0.30 → 0.25, leaves 0.16 → 0.16, all terrains 0.66 → 0.69.
+
+**Stones vs ground AUC** (0.5 = random, 1 = perfect): model 0.907 → **0.915** (0.87–0.95); label itself 0.913.
+
+**Cost vs speed** (`vib_cal_epoch2/speed_check.png`): unchanged in shape. Cost rises from 0.3 to 0.8 m/s on every
+terrain (+0.12 to +0.26), more than the labels do on leaves and grass.
+
+What it means: calibration changed the scores by about as much as the confidence ranges allow, i.e.
+no clear gain or loss. All differences are inside the CIs except grass (1,587 points only). The model
+already sat at the label's noise floor, so this was expected; the calibration matters for the geometry layer.
+
+### Geometry layer (replaces the crude geometry row)
+
+`scripts/geometry_layer.py`: height map (10 cm cells, median height, "no data" below 3 depth points)
+from the sample's 6 depth frames, then per cell step height (max − min in 30 cm), slope and roughness
+(plane fit over 50 cm). No learning. Rank metrics only (other units than the label).
+
+| | step height | slope | roughness | model | old crude geometry |
+|---|---|---|---|---|---|
+| stones-vs-ground AUC, all distances | 0.71 (0.64–0.78) | 0.65 (0.58–0.73) | **0.73** (0.66–0.79) | 0.915 | 0.62 |
+| AUC, path points 0–2 m ahead | 0.81 | 0.73 | **0.87** | 0.97 | – |
+| AUC, 2–4 m | 0.70 | 0.63 | 0.72 | 0.92 | – |
+| AUC, 4–8 m | 0.68 | 0.54 | 0.72 | 0.80 | – |
+| coverage (path points with data): 0–2 / 2–4 / 4–8 m | 70% / 83% / 27% | | | 100% | 50% overall |
+
+Overall coverage 60%. Spearman with the label is weak (0.24–0.27 overall, ≤ 0.14 within ground/stones/leaves).
