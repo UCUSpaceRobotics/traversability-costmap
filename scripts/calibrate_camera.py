@@ -12,7 +12,7 @@ down (positive = down), e.g. a phone inclinometer on the camera's top face; --ro
 The fit takes the dominant plane in each depth frame (RANSAC, 2 cm inliers, at most 30 deg from the current
 TF's floor) and reports the median over frames. If hand and fit agree within 3 cm and 1 deg, --out gets a
 4x4 base_footprint<-camera matrix for `convert --cam2base-json`: height, pitch and roll from the fit, and
-x, y and heading kept from the current TF (a floor plane cannot measure them). Exit 1 = disagree, 2 = no hand values.
+x, y and heading kept from the current TF (a floor plane cannot measure them). Exit 1 = disagree, 2 = no hand values, 3 = too few flat-floor frames.
 """
 import argparse
 import json
@@ -100,7 +100,9 @@ def main():
     ap.add_argument('--out', type=Path, help='write the calibrated cam2base JSON here if hand and fit agree')
     a = ap.parse_args()
     f, old = fit_recording(a.recording, a.frames, np.random.default_rng(0))
-    assert len(f) >= 10, f'only {len(f)} frames had the floor as the dominant plane; use a flat-floor recording'
+    if len(f) < 10:
+        print(f'only {len(f)} frames had the floor as the dominant plane; use a flat-floor recording', file=sys.stderr)
+        sys.exit(3)
     n = np.median(np.stack(f.n), 0)
     n /= np.linalg.norm(n)
     h = float(f.height_m.median())

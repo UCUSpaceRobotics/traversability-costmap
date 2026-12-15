@@ -40,21 +40,23 @@ The bags are hosted on Hugging Face at [ucu-space-robotics/traversability-costma
 
 ## Approach
 
-The model is [WayFASTER](https://github.com/matval/wayfaster) ([paper](https://arxiv.org/abs/2402.00683); a copy of the code lives in [wayfaster/](wayfaster/)), a temporal network that takes a short sequence of RGB-D frames and predicts a 2-channel traversability map on a 100×100 grid in front of the rover. Input per clip: 6 RGB images (180×320), a depth-derived voxel cloud, camera intrinsics and camera-to-base extrinsics.
+The model is [WayFASTER](https://github.com/matval/wayfaster) ([paper](https://arxiv.org/abs/2402.00683); a copy of the code lives in [wayfaster/](wayfaster/)), a temporal network that takes a short sequence of RGB-D frames and predicts a traversability map on a 100×100 grid (10 cm cells) in front of the rover. Our fine-tune replaces WayFASTER's two slip outputs (μ, ν) with one vibration cost per cell, queried at a chosen speed and turn rate ([ROADMAP.md](ROADMAP.md), Change 1). Input per clip: 6 RGB images (180×320), a depth-derived voxel cloud, camera intrinsics and camera-to-base extrinsics.
 
 Pipeline:
 
 1. **Record** ROS 2 bags on the rover ([scripts/record_bag.sh](scripts/record_bag.sh), [config/recording.yaml](config/recording.yaml)).
 2. **Preprocess** the bags ([preprocessing/](preprocessing/)): synchronize images with odometry, resolve the TF chain, and export WayFASTER-style `rosbags.csv` / `images.csv` / `states.csv` plus per-clip `.npz` tensors.
-3. **Self-supervised labels**: receding horizon estimation (RHE, as in WayFASTER) compares commanded motion (`/rover/cmd_vel`) with measured odometry over 3-second windows to estimate per-window slip factors (`mu`, `nu`), giving labels without manual annotation. See [RHE setup and limitations](preprocessing/src/labels/RHE_SETUP_AND_VALIDATION.md). These labels are experimental and still need physical validation.
-4. **Inference / fine-tuning**: run the pretrained WayFASTER checkpoint with [scripts/infer_wayfaster.py](scripts/infer_wayfaster.py), then fine-tune on rover data.
-5. **Costmap**: publish the predicted map as a 2-channel ROS 2 Nav2 costmap layer (planned, not implemented yet).
+3. **Self-supervised labels**: receding horizon estimation (RHE, as in WayFASTER) compares commanded motion (`/rover/cmd_vel`) with measured odometry over 3-second windows to estimate per-window slip factors (`mu`, `nu`), giving labels without manual annotation. See [RHE setup and limitations](preprocessing/src/labels/RHE_SETUP_AND_VALIDATION.md). These labels are experimental and still need physical validation. On our terrain they carried no signal, so the trained model now uses a **vibration cost** instead: log band power (1–30 Hz) of the IMU's vertical acceleration over 1 s around each pose (`--vib-label`, [config/vibration_cost.yaml](config/vibration_cost.yaml)).
+4. **Inference / fine-tuning**: run the pretrained WayFASTER checkpoint with [scripts/infer_wayfaster.py](scripts/infer_wayfaster.py), then fine-tune on rover data (`wayfaster/configs/finetune_rover_vib_cal.yaml`).
+5. **Geometry layer**: step height, slope and roughness per cell from ZED depth ([scripts/geometry_layer.py](scripts/geometry_layer.py)); final cost = the worse of learned and geometry cost within 3 m.
+6. **Costmap**: publish the predicted map as a ROS 2 Nav2 costmap layer (planned, not implemented yet).
 
 Details of the preprocessing CLI are in [preprocessing/PREPROCESS_WAYFASTER_README.md](preprocessing/PREPROCESS_WAYFASTER_README.md).
 
 
 ## Results
 
+Plan, status and a dated progress log: [ROADMAP.md](ROADMAP.md). Main reports: [label experiments](results/label_experiments/REPORT.md), [vibration-cost training](results/train_vib/REPORT.md), [evaluation vs baselines](results/evaluation/REPORT.md), [camera calibration](results/camera_calibration/REPORT.md), [geometry layer](results/geometry/REPORT.md). Validation recordings share sites with training, so scores mean "new drives in seen places".
 
 
 ## Quick start

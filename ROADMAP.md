@@ -6,13 +6,13 @@ Started 2026-12-05 · owner: Yagodanr
 
 ## Where we are
 
-The pipeline works end to end, but the model only learned "stones mean slow down", and only on a site it had already seen. The next changes target what the model learns and how we judge it.
+Changes 1–3 are done (status 2026-12-15). The model now predicts one vibration cost per cell at a chosen speed, and is combined with a depth-based geometry layer. It is at the label's noise floor and still does not single out individual rocks. What blocks further progress is data: taller obstacles, sand, and a new site for a real test set.
 
 **Goal.** Predict a top-down traversability costmap for the UCU Space Robotics rover from ZED 2i RGB-D frames, for use at the European Rover Challenge (ERC). Planned deployment: Jetson Nano.
 
-**Current design (WayFASTER fine-tune).** Camera frames go through an image encoder into a top-down (BEV) map that is fused over time. Two heads read the map: a depth head and a traversability head with two numbers per cell (μ, ν). Labels are generated automatically along the path the rover drove.
+**Current design (WayFASTER fine-tune).** Camera frames go through an image encoder into a top-down (BEV) map that is fused over time. Two heads read the map: a depth head and a cost head that gives one vibration cost per cell for a given speed and turn rate (Change 1). Labels (IMU vibration) are generated automatically along the path the rover drove. Within 3 m, a geometry cost from depth (step height, slope) can only raise the cost (Change 2). The original design had two slip numbers per cell (μ, ν); the findings below are why it was replaced.
 
-**What we learned so far**
+**What we learned before Changes 1–3** (μ/ν and the E8 safe-speed label)
 
 - **Slip labels (μ, ν) carry no signal on our terrain.** μ is about 0.85 everywhere. Visual-odometry scale error (2–10%) is as large as the slip we tried to measure, and wheel odometry hides slip.
 - **IMU vibration separates rubble from smooth ground** on held-out recordings (AUC 0.91). The label failed a pre-registered speed-independence check (−0.33 vs a 0.30 limit) and is exactly 1.0 for 85–95% of non-stone terrain.
@@ -135,7 +135,7 @@ A geometry map computed from ZED depth, with no training, finds rocks on any sit
 - Build an elevation map (ground height per 10 × 10 cm cell) from the ZED point cloud and odometry.
 - Per cell: step height (largest nearby height jump), slope, roughness (unevenness), as in Zhu et al.'s slope / flatness / height-difference grid.
 - Final cost = the worse of the learned cost and the geometry cost.
-- Cells with no depth (behind rocks, beyond range) get a cautious cost instead of "free".
+- Cells with no depth (behind rocks, beyond range) keep the learned cost; they are never marked "free" by geometry (decided 2026-12-15; a cautious cost was the first plan).
 
 **Why.** The one thing our vibration label learned, stones, is shape, and shape is visible in depth. A Mars-rover study (Xie et al., 2025) found that its vibration-trained model mostly learned geometry too. A geometry layer does not memorize a site.
 

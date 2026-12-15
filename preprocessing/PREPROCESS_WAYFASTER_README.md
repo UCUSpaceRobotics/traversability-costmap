@@ -177,9 +177,30 @@ python preprocessing/preprocess_wayfaster.py convert \
 Use a new output directory. Diagnostics are saved even when no clip survives the
 strict coverage requirement. Add `--require-labels` to make zero exported clips an
 error. A window is labelled when mu is numerically identifiable from measurements;
-nu stays NaN where turning is unobservable and is masked in the loss; priors do not establish observability. Do not fill
+nu stays NaN where turning is unobservable (the current vibration-cost trainer reads only channel 1);
+priors do not establish observability. Do not fill
 unknown coefficients or relax anomaly checks just to create training data. See the
 [RHE guide](src/labels/RHE_SETUP_AND_VALIDATION.md) for masks, defaults and caveats.
+
+### Vibration-cost labels (what the current model trains on)
+
+`--vib-label` writes one label channel: the log band power (1–30 Hz) of the IMU's vertical
+acceleration over the 1 s centred on each pose, scaled with the fixed constants in
+[`config/vibration_cost.yaml`](../config/vibration_cost.yaml) (0 = smooth, 1 = very rough).
+Clips are maximal runs of clean `/rover/odom` (no gap, spike or pose jump), not RHE windows,
+so it cannot be combined with `--rhe`. The label is NaN (no loss) where the rover moves at
+≤ `min_speed_mps` or the window spans an IMU gap. Per session, with the calibrated camera:
+
+```bash
+python preprocessing/preprocess_wayfaster.py convert \
+  --input data/raw/2026-10-19_ucu-cinema --output wayfaster/dataset/rover_vib_cal \
+  --manifest data/manifest.csv --vib-label \
+  --cam2base-json config/camera_calibration/2026-10-19_ucu-cinema.json
+```
+
+Train with `wayfaster/configs/finetune_rover_vib_cal.yaml` (`HORIZON * DT` = 15 s = the default
+`--future-seconds`). `--e8-label` (with `--rhe`) is the older EXPLORATORY safe-speed label, kept
+only to reproduce `results/train_e8`.
 
 Alternatively, supply externally generated, validated labels as follows.
 

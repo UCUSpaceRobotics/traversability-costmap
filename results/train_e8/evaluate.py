@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Step 5 evaluation of the EXPLORATORY E8 fine-tune on the val bags, for one model.
+"""HISTORICAL: needs the code as of commit fa6748c (git worktree add ../e8 fa6748c). Later commits removed
+Dataset(weights=...) and made TrainingModule build the vibration-cost head, so this crashes on current code.
+Step 5 evaluation of the EXPLORATORY E8 fine-tune on the val bags, for one model.
 
 Run from wayfaster/:
   python ../results/train_e8/evaluate.py configs/finetune_rover.yaml <weights> <name> [--max-batches N]

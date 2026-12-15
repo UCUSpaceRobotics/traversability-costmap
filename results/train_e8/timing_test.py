@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Short timing test for the E8 fine-tune: 20 train + 10 val batches, offline wandb into a throw-away dir, no checkpoints.
+"""HISTORICAL: needs the code as of commit fa6748c (git worktree add ../e8 fa6748c). Later commits removed
+Dataset(weights=...) and made TrainingModule build the vibration-cost head, so this crashes on current code.
+Short timing test for the E8 fine-tune: 20 train + 10 val batches, offline wandb into a throw-away dir, no checkpoints.
 Run from wayfaster/:  python ../results/train_e8/timing_test.py configs/finetune_rover.yaml <throwaway_wandb_dir>"""
 import sys
 import time
