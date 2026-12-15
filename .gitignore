@@ -109,3 +109,6 @@ results/train_e8/train.log
 wayfaster.pdf
 data/.gitattributes
 papers/
+
+# Session log
+notes/

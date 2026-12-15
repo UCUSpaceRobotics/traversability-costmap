@@ -56,3 +56,6 @@ I read your messages without having read the plan or code. Write for that reader
 ## Long-running jobs
 Don't run full preprocessing, conversion or training yourself. Test runs on one bag or a few batches are fine.
 For full runs: give me the exact command, the expected runtime, the output location and what to report back, then stop.
+
+## Session log
+Keep `notes/session_log.md` (ignored by git). For every message I send you, append: the date and time, my message word for word, and after you finish, one line on what you did plus any commit hashes. Never edit earlier entries.
