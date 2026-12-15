@@ -1,0 +1,49 @@
+# traversability_node parameters. Relative paths are inside repo_root.
+# Values marked "training" must match how the model's training data was made; change them only together
+# with the converter (preprocessing/) and a retrained model.
+/**:
+  ros__parameters:
+    # --- model ---
+    repo_root: /opt/traversability          # this repository inside the container (scripts/deploy_traversability.sh)
+    checkpoint: checkpoints/model.ckpt      # vibration model (has cost_head) or the older (mu, nu) model; detected
+    model_config: wayfaster/configs/temporal_model.yaml   # only its MODEL section is read (sizes, grid bounds)
+    device: cuda                            # cuda or cpu
+    precision: fp32                         # fp16 = mixed precision on the GPU: faster, same checkpoint (check the maps)
+
+    # --- inputs (relative topics resolve under the pushed namespace) ---
+    rgb_topic: zed2i/rgb/image_rect_color
+    depth_topic: zed2i/depth/depth_registered
+    camera_info_topic: zed2i/rgb/camera_info   # training: intrinsics of the RGB camera
+    input_compressed: false                 # true = read the compressed topics below (a recorded bag has only these)
+    rgb_compressed_topic: zed2i/rgb/image_rect_color/compressed
+    depth_compressed_topic: zed2i/depth/depth_registered/compressedDepth
+    image_reliability: reliable             # best effort loses whole 1 MB images; use best_effort only if the camera does
+    odom_topic: odom                        # training: /rover/odom (EKF), pose odom -> base_footprint
+    odom_frame: odom
+    base_frame: base_footprint              # training: map and camera poses in this frame
+    camera_frame: ''                        # '' = frame_id of the RGB images (the optical frame)
+    sync_tolerance_ms: 0.0                  # training: RGB and depth with identical header stamps
+    max_frame_gap: 0.5                      # s; a longer gap between frames restarts the window (training: 0.5)
+    max_odom_gap: 0.2                       # s; training: largest odometry gap poses are interpolated over
+    max_odom_offset: 0.075                  # s; training: image to nearest odometry message
+    pixel_step: 1                           # training: 1 (every depth pixel); 2 = faster, approximate
+
+    # --- speed given to the vibration model (ignored by the (mu, nu) model) ---
+    # The model is asked about the rover's current |linear speed| from odometry.
+    stop_speed: 0.2                         # m/s; below it keep the last driving speed (labels exist only above 0.2)
+    min_speed: 0.3                          # m/s; clamp to the recorded speeds (0.3-1.0 m/s); also the speed until the rover first drives
+    max_speed: 1.0
+    turn_rate_source: zero                  # zero = as if driving straight; odom = current |turn rate|
+
+    # --- output topics (relative names resolve under the pushed namespace) ---
+    costmap_topic: traversability/costmap   # OccupancyGrid: the vibration cost, or 1 - mu for a (mu, nu) model
+    costmap_nu_topic: traversability/costmap_nu   # only a (mu, nu) model: 1 - nu (angular)
+    image_topic: traversability/image       # camera next to the maps; only produced while subscribed
+    compressed_image_topic: traversability/image/compressed   # the same as JPEG
+    status_topic: traversability/status     # speed used, latency, or why there is no map
+
+    # --- output ---
+    max_rate_hz: 0.0                        # 0 = run on every new frame the GPU can keep up with
+    mark_unobserved: true                   # cells the camera cannot see: -1 in the costmaps, grey in the image
+    image_height: 360                       # px, viewing image
+    jpeg_quality: 80

@@ -96,7 +96,8 @@ python scripts/infer_wayfaster.py \
 config/          rover recording config, vibration-label constants, per-session camera calibration
 data/            manifest, terrain annotations, data docs, raw bag metadata (.mcap files are git-ignored)
 preprocessing/   MCAP -> WayFASTER converter, vibration label, clip cutting
-scripts/         data/weights download, bag recording, bag reports, inference, evaluation, geometry layer
+ros2/            rover_traversability: ROS 2 package for the live map on the rover (see its README)
+scripts/         data/weights download, bag recording, bag reports, inference, evaluation, geometry layer, deploy to the rover
 tests/           unit tests for preprocessing and labels
 wayfaster/       vendored WayFASTER model, training code and configs
 docs/            results summary, model card, history of experiments
