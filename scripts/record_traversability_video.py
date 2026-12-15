@@ -8,6 +8,7 @@ Files, all next to --output (video.mp4):
   video.mp4.metrics.csv  one row per map: time, inference ms, ms per model, map age, speed, GPU memory (PyTorch's peak)
   video.mp4.resources.csv  once a second: CPU %, RAM, and the GPU (tegrastats on a Jetson, else nvidia-smi) if found
   video.mp4.status.txt   every status message of the node (including the warnings)
+  video.mp4.model.txt    the models the node ran: checkpoints (size, sha256), precision (fp16/fp32), device, config, torch
   video.mp4.tegrastats.txt  the Jetson's own tegrastats log (GPU load, temperatures, power, RAM), if the video command
                          could run tegrastats on the Jetson host (it is not inside the container)
 
@@ -20,6 +21,8 @@ in the rover container and copies the files to the laptop. Stops after --seconds
     python3 record_traversability_video.py --output run.mp4 --seconds 120
 """
 import argparse
+import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -124,6 +127,46 @@ class Resources(threading.Thread):
             handle.write(','.join(RESOURCE_COLUMNS) + '\n')
             for row in self.rows:
                 handle.write(','.join('' if row.get(c) is None else f'{row[c]:.1f}' for c in RESOURCE_COLUMNS) + '\n')
+
+
+def model_info():
+    """Text describing the running node's models: its parameters, the checkpoint files and torch. Never raises."""
+    def run(cmd):
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=30).stdout
+        except Exception:
+            return ''
+
+    node = next((n for n in run(['ros2', 'node', 'list']).split() if n.endswith('/traversability')), '')
+    if not node:
+        return 'The traversability node was not found: no model information.\n'
+    params = {}
+    for line in run(['ros2', 'param', 'dump', node]).splitlines():
+        key, _, value = line.strip().partition(': ')
+        if value:
+            params[key] = value.strip().strip("'\"")
+    lines = [f'node: {node}']
+    for key in ('precision', 'device', 'model_config', 'model_label', 'compare_label', 'max_rate_hz', 'pixel_step'):
+        if key in params:
+            lines.append(f'{key}: {params[key]}')
+    for key in ('checkpoint', 'compare_checkpoint'):
+        path = params.get(key, '')
+        if not path:
+            continue
+        if not os.path.isabs(path):
+            path = os.path.join(params.get('repo_root', ''), path)
+        if os.path.isfile(path):
+            digest = hashlib.sha256()
+            with open(path, 'rb') as handle:
+                for block in iter(lambda: handle.read(1 << 20), b''):
+                    digest.update(block)
+            lines.append(f'{key}: {path} ({os.path.getsize(path)} bytes, sha256 {digest.hexdigest()[:16]})')
+        else:
+            lines.append(f'{key}: {path} (file not found here)')
+    versions = run(['python3', '-c', 'import torch; print(torch.__version__, torch.version.cuda)']).split()
+    if versions:
+        lines.append(f'torch: {versions[0]} (CUDA {versions[1] if len(versions) > 1 else "?"})')
+    return '\n'.join(lines) + '\n'
 
 
 class Recorder(Node):
@@ -289,7 +332,9 @@ class Recorder(Node):
                 speed = '' if m['speed'] is None else f'{m["speed"]:.2f}'
                 mem = '' if m['gpu_mem_mb'] is None else f'{m["gpu_mem_mb"]:.0f}'
                 handle.write(f'{m["t_s"]:.2f},{m["inference_ms"]:.0f},{models},{m["age_ms"]:.0f},{speed},{mem}\n')
-        text = self.summary()
+        with open(self.args.output + '.model.txt', 'w') as handle:
+            handle.write(self.model_text)
+        text = 'MODELS\n' + ''.join('  ' + line + '\n' for line in self.model_text.splitlines()) + '\n' + self.summary()
         with open(self.args.output + '.summary.txt', 'w') as handle:
             handle.write(text)
         print('\n' + text)
@@ -310,6 +355,7 @@ def main():
     args, ros_args = parser.parse_known_args()
     rclpy.init(args=ros_args)
     node = Recorder(args)
+    node.model_text = model_info()
     end = time.monotonic() + args.seconds if args.seconds > 0 else None
     try:
         while rclpy.ok() and (end is None or time.monotonic() < end):

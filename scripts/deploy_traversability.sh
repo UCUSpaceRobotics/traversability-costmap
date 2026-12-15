@@ -28,6 +28,7 @@ WIFI_PASS="${ROVER_WIFI_PASS:-19283746}"
 CHECKPOINT=""
 COMPARE_CHECKPOINT=""
 VIDEO_OUT=""
+VIDEO_DIR="recordings"
 VIDEO_SECONDS=0
 USE_ETH=false
 NO_WIFI=false
@@ -61,7 +62,8 @@ Options:
   --compare-checkpoint FILE
                       deploy: a second .ckpt to ${DEST}/checkpoints/compare.ckpt; run it next to the first with
                       compare_checkpoint:=checkpoints/compare.ckpt
-  --out FILE          video: output file on this computer (Default: traversability_<date>.mp4)
+  --out-dir DIR       video: folder on this computer for the files (Default: recordings; each recording gets its own subfolder)
+  --out NAME          video: name of the video file in that folder (Default: traversability_<date>.mp4)
   --seconds N         video: stop after N seconds (Default: until Ctrl+C)
   --dest DIR          Directory in the container (Default: ${DEST}, env TRAVERSABILITY_DIR)
   --local             Use a container on this computer instead of the rover (default container: rover_dev)
@@ -103,6 +105,7 @@ while [[ "$#" -gt 0 ]]; do
   case $1 in
     --checkpoint) need_arg "$1" "$#"; CHECKPOINT="$2"; shift 2;;
     --compare-checkpoint) need_arg "$1" "$#"; COMPARE_CHECKPOINT="$2"; shift 2;;
+    --out-dir)    need_arg "$1" "$#"; VIDEO_DIR="$2"; shift 2;;
     --out)        need_arg "$1" "$#"; VIDEO_OUT="$2"; shift 2;;
     --seconds)    need_arg "$1" "$#"; VIDEO_SECONDS="$2"; shift 2;;
     --dest)       need_arg "$1" "$#"; DEST="$2"; shift 2;;
@@ -123,7 +126,7 @@ while [[ "$#" -gt 0 ]]; do
   esac
 done
 
-[[ -z "$VIDEO_OUT" && "$VIDEO_SECONDS" == 0 || "$COMMAND" == video ]] || error "--out and --seconds work only with video."
+[[ -z "$VIDEO_OUT" && "$VIDEO_DIR" == recordings && "$VIDEO_SECONDS" == 0 || "$COMMAND" == video ]] || error "--out, --out-dir and --seconds work only with video."
 [[ "$VIDEO_SECONDS" =~ ^[0-9]+([.][0-9]+)?$ ]] || error "--seconds needs a number, got: ${VIDEO_SECONDS}"
 [[ -z "$CHECKPOINT" || "$COMMAND" == deploy ]] || error "--checkpoint works only with deploy."
 [[ -z "$CHECKPOINT" || -f "$CHECKPOINT" ]] || error "Checkpoint not found: ${CHECKPOINT}"
@@ -235,7 +238,10 @@ run() {
 }
 
 video() {
-  local out="${VIDEO_OUT:-traversability_$(date +%Y%m%d_%H%M%S).mp4}" tmp="/tmp/traversability_video_$$" py cq group=""
+  local name="${VIDEO_OUT:-traversability_$(date +%Y%m%d_%H%M%S).mp4}"
+  # one folder per recording: recordings/<name without .mp4>/<name>[.summary.txt ...]
+  mkdir -p "${VIDEO_DIR}/${name%.mp4}" || error "Cannot create the folder ${VIDEO_DIR}/${name%.mp4}."
+  local out="${VIDEO_DIR}/${name%.mp4}/${name}" tmp="/tmp/traversability_video_$$" py cq group=""
   py="${tmp}.py"; cq=$(printf '%q' "$CONTAINER_NAME")
   step "Copying the recorder to ${CONTAINER_NAME}"
   host_run "docker exec -i ${cq} sh -c $(printf '%q' "cat > ${py}")" < "${SCRIPT_DIR}/record_traversability_video.py"
@@ -252,14 +258,14 @@ video() {
   [[ -z "$group" ]] || host_run "kill -- -${group} 2>/dev/null; true"
   step "Copying the files to ${out}"
   local suffix copied=false
-  for suffix in summary.txt metrics.csv resources.csv status.txt tegrastats.txt; do
+  for suffix in summary.txt metrics.csv resources.csv status.txt model.txt tegrastats.txt; do
     if host_run "docker exec ${cq} test -s ${tmp}.mp4.${suffix} -o -s ${tmp}.${suffix}"; then
       host_run "docker exec ${cq} sh -c $(printf '%q' "cat ${tmp}.mp4.${suffix} 2>/dev/null || cat ${tmp}.${suffix}")" > "${out}.${suffix}" && copied=true
     fi
   done
   if host_run "docker exec ${cq} test -s ${tmp}.mp4"; then
     host_run "docker exec ${cq} cat ${tmp}.mp4" > "$out"
-    success "Saved ${out} ($(du -h "$out" | cut -f1)) and ${out}.{summary.txt,metrics.csv,resources.csv,status.txt$([[ -s "${out}.tegrastats.txt" ]] && echo ,tegrastats.txt)}"
+    success "Saved ${out} ($(du -h "$out" | cut -f1)) and ${out}.{summary.txt,metrics.csv,resources.csv,status.txt,model.txt$([[ -s "${out}.tegrastats.txt" ]] && echo ,tegrastats.txt)}"
   else
     warning "No video was written (no frames received?): is the node running and the picture topic subscribed? Exit code ${status}."
     $copied && echo "The summary and the logs were saved as ${out}.summary.txt etc."

@@ -113,13 +113,13 @@ The laptop must use the rover's `ROS_DOMAIN_ID` (90).
 With the node running, from the repository root:
 
 ```bash
-scripts/deploy_traversability.sh video --seconds 120 --out run.mp4   # or without --seconds: until Ctrl+C
+scripts/deploy_traversability.sh video --seconds 120   # or without --seconds: until Ctrl+C; add --out-dir DIR / --out NAME.mp4
 ```
 
 It records `/rover/traversability/image/compressed` (camera plus the map of each model) in the rover container
-(`scripts/record_traversability_video.py`) and copies the files to this computer: `run.mp4` (10 fps, real time:
-the picture is held until the next map arrives) and `run.mp4.status.txt` (every status line: speed, time per
-model, map age). `--local` and `--container` work as for the other commands.
+(`scripts/record_traversability_video.py`) and copies the files to this computer, into its own folder `recordings/traversability_<date>/` (change with `--out-dir`), as `traversability_<date>.mp4` (10 fps, real time:
+the picture is held until the next map arrives) and next to it `.summary.txt`, `.metrics.csv`, `.resources.csv`, `.tegrastats.txt`, `.status.txt` (every status line) and
+`.model.txt` (which models ran: checkpoint files with size and hash, fp16/fp32, device, config, torch version). `--local` and `--container` work as for the other commands.
 
 ## Replaying a recorded bag
 

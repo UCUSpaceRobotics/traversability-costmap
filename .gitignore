@@ -104,3 +104,6 @@ papers/
 
 # Session log
 notes/
+
+# Recordings and metrics saved by scripts/deploy_traversability.sh video
+/recordings/
