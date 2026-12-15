@@ -19,6 +19,15 @@ rover container and publishes a top-down cost map in front of the rover. It is n
     `status_topic`); relative names resolve under `/rover`.
 - **Model**: detected from the checkpoint. The vibration model (`cost_head`) gives one cost per cell at a speed
   and turn rate. The older (μ, ν) model is shown as 1 − μ and 1 − ν.
+- **Two models on the same video**: set `compare_checkpoint` (a second checkpoint; same `model_config`, so the
+  input size, grid and window length are identical). The node builds each window once (frames, depth points,
+  poses, speed) and runs both models on it, one after the other on the same GPU, so the two maps differ only by
+  the model. The second model publishes `traversability/compare/costmap` (and `…/compare/costmap_nu` if it is a
+  (μ, ν) model); the image shows both, labelled `model_label` / `compare_label`; the status gives the time of
+  each model. Both can be any mix of (μ, ν) and vibration models. The time per map is the sum of both, and
+  the GPU holds both: measure on the Jetson first. Deploy with
+  `scripts/deploy_traversability.sh deploy --checkpoint A.ckpt --compare-checkpoint B.ckpt`, run with
+  `scripts/deploy_traversability.sh run compare_checkpoint:=checkpoints/compare.ckpt`.
 - **Speed for the vibration model**: the current |linear speed| from odometry, clamped to 0.3–1.0 m/s (the
   recorded speeds). While stopped (below 0.2 m/s) it keeps the last driving speed; until the rover
   has driven for the first time that is `min_speed`.

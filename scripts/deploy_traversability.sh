@@ -26,6 +26,7 @@ DEST="${TRAVERSABILITY_DIR:-/opt/traversability}"
 WIFI_SSID="${ROVER_WIFI_SSID:-ERC_UCUSpaceRobotics_A}"
 WIFI_PASS="${ROVER_WIFI_PASS:-19283746}"
 CHECKPOINT=""
+COMPARE_CHECKPOINT=""
 USE_ETH=false
 NO_WIFI=false
 LOCAL=false
@@ -52,6 +53,9 @@ Commands:
 
 Options:
   --checkpoint FILE   deploy: copy this .ckpt to ${DEST}/checkpoints/model.ckpt (the default the node loads)
+  --compare-checkpoint FILE
+                      deploy: a second .ckpt to ${DEST}/checkpoints/compare.ckpt; run it next to the first with
+                      compare_checkpoint:=checkpoints/compare.ckpt
   --dest DIR          Directory in the container (Default: ${DEST}, env TRAVERSABILITY_DIR)
   --local             Use a container on this computer instead of the rover (default container: rover_dev)
   --eth               Use wired Ethernet connection (${JETSON_ETHERNET_IP}) instead of hotspot.
@@ -91,6 +95,7 @@ LAUNCH_ARGS=()
 while [[ "$#" -gt 0 ]]; do
   case $1 in
     --checkpoint) need_arg "$1" "$#"; CHECKPOINT="$2"; shift 2;;
+    --compare-checkpoint) need_arg "$1" "$#"; COMPARE_CHECKPOINT="$2"; shift 2;;
     --dest)       need_arg "$1" "$#"; DEST="$2"; shift 2;;
     --local)      LOCAL=true; shift;;
     --eth)        USE_ETH=true; JETSON_IP="${JETSON_ETHERNET_IP}"; shift;;
@@ -111,6 +116,8 @@ done
 
 [[ -z "$CHECKPOINT" || "$COMMAND" == deploy ]] || error "--checkpoint works only with deploy."
 [[ -z "$CHECKPOINT" || -f "$CHECKPOINT" ]] || error "Checkpoint not found: ${CHECKPOINT}"
+[[ -z "$COMPARE_CHECKPOINT" || "$COMMAND" == deploy ]] || error "--compare-checkpoint works only with deploy."
+[[ -z "$COMPARE_CHECKPOINT" || -f "$COMPARE_CHECKPOINT" ]] || error "Checkpoint not found: ${COMPARE_CHECKPOINT}"
 CONTAINER_NAME="${CONTAINER_NAME:-$($LOCAL && echo rover_dev || echo rover_prod)}"
 TARGET="${JETSON_USER}@${JETSON_IP}"
 
@@ -180,6 +187,10 @@ deploy() {
   if [[ -n "$CHECKPOINT" ]]; then
     step "Copying $(basename "$CHECKPOINT") to ${DEST}/checkpoints/model.ckpt"
     host_run "docker exec -i $(printf '%q' "$CONTAINER_NAME") sh -c $(printf '%q' "cat > ${dest_q}/checkpoints/model.ckpt")" < "$CHECKPOINT"
+  fi
+  if [[ -n "$COMPARE_CHECKPOINT" ]]; then
+    step "Copying $(basename "$COMPARE_CHECKPOINT") to ${DEST}/checkpoints/compare.ckpt"
+    host_run "docker exec -i $(printf '%q' "$CONTAINER_NAME") sh -c $(printf '%q' "cat > ${dest_q}/checkpoints/compare.ckpt")" < "$COMPARE_CHECKPOINT"
   fi
   step "Building rover_traversability in ${DEST}"
   host_run "$(container_cmd -i "cd ${dest_q} && colcon build --base-paths ${dest_q}/ros2")" \
